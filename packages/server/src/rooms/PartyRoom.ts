@@ -72,8 +72,10 @@ export class PartyRoom extends Room<PartyState> {
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
       this.minigame.onInput(client.sessionId, { type: "move", x, z });
     });
-    this.onMessage("action", (client) => {
-      if (this.state.phase === "playing" && this.minigame) this.minigame.onInput(client.sessionId, { type: "action" });
+    this.onMessage("action", (client, msg: ClientMessages["action"]) => {
+      if (this.state.phase === "playing" && this.minigame) {
+        this.minigame.onInput(client.sessionId, { type: "action", kind: msg?.kind === "b" ? "b" : "a" });
+      }
     });
     this.onMessage("addBot", (client) => this.handleAddBot(client));
     this.onMessage("removeBot", (client, msg: ClientMessages["removeBot"]) => this.handleRemoveBot(client, msg));

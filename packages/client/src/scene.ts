@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { ARENA_RADIUS, type Course } from "@party/shared";
 import { RaceView } from "./games/race-view.ts";
+import { SumoView } from "./games/sumo-view.ts";
 
 export interface SceneActor {
   id: string;
@@ -47,6 +48,7 @@ interface ActorObj {
   lastY: number;
   vy: number;
   feet: THREE.Mesh[];
+  shield: THREE.Mesh;
   data: SceneActor;
 }
 
@@ -89,6 +91,7 @@ export class PartyScene {
   private hemi: THREE.HemisphereLight;
   private stage = new THREE.Group();
   private race: RaceView | null = null;
+  private sumo: SumoView | null = null;
   private raceKey = "";
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
@@ -169,6 +172,36 @@ export class PartyScene {
   }
 
   /** 미니게임 경과 시간(초)을 매 프레임 물어볼 함수 */
+  /** 밀어내기 아레나 바닥 켜기/끄기 */
+  setSumo(on: boolean) {
+    if (on && !this.sumo) {
+      this.sumo = new SumoView();
+      this.scene.add(this.sumo.group);
+    } else if (!on && this.sumo) {
+      this.scene.remove(this.sumo.group);
+      this.sumo.dispose();
+      this.sumo = null;
+    }
+  }
+
+  /** 부딪힘 연출: kind = hit | parry | block | clash */
+  impact(kind: string, x: number, z: number) {
+    const color = kind === "parry" ? "#7fd4ff" : kind === "block" ? "#ffffff" : "#ffd84d";
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.6, 0.12, 8, 24),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.6, z);
+    this.scene.add(ring);
+    this.effects.push({ obj: ring, age: 0, life: kind === "parry" ? 0.45 : 0.3, grow: kind === "parry" ? 2.6 : 1.6 });
+    const boom = new THREE.Mesh(this.boomGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 }));
+    boom.position.set(x, 0.7, z);
+    this.scene.add(boom);
+    this.effects.push({ obj: boom, age: 0, life: 0.2, grow: 0.7 });
+    this.shake = Math.max(this.shake, kind === "parry" || kind === "clash" ? 0.6 : 0.4);
+  }
+
   setTimeSource(fn: () => number) {
     this.timeFn = fn;
   }
@@ -273,6 +306,15 @@ export class PartyScene {
     mouth.rotation.z = Math.PI;
     body.add(mouth);
     // 발 두 개
+    // 방어 방패 (앞쪽 반투명 원판)
+    const shield = new THREE.Mesh(
+      new THREE.SphereGeometry(0.75, 20, 12, 0, Math.PI, 0, Math.PI),
+      new THREE.MeshBasicMaterial({ color: "#7fd4ff", transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
+    );
+    shield.position.y = 0.7;
+    shield.visible = false;
+    body.add(shield);
+    shield.position.set(0, 0, 0.05);
     const feet: THREE.Mesh[] = [];
     const footMat = new THREE.MeshStandardMaterial({ color: "#2b2b3a" });
     for (const x of [-0.17, 0.17]) {
@@ -325,6 +367,7 @@ export class PartyScene {
       lastY: 0,
       vy: 0,
       feet,
+      shield,
       data: null as unknown as SceneActor,
     };
   }
@@ -435,6 +478,11 @@ export class PartyScene {
         ? { pos: new THREE.Vector3(0, 15, cz + 11), look: new THREE.Vector3(0, 0, cz - 4) }
         : { pos: new THREE.Vector3(0, 11, cz + 8.5), look: new THREE.Vector3(0, 0, cz - 3.5) };
     }
+    if (this.mode === "arena" && this.sumo) {
+      return portrait
+        ? { pos: new THREE.Vector3(0, 30, 14), look: new THREE.Vector3(0, 0, 2) }
+        : { pos: new THREE.Vector3(0, 16, 9), look: new THREE.Vector3(0, 0, 1.4) };
+    }
     if (this.mode === "arena") {
       // 경기장 전체가 보이는 비스듬한 고정 카메라
       return portrait
@@ -472,7 +520,8 @@ export class PartyScene {
     // 레이스 코스
     this.gameTime = this.timeFn();
     if (this.race) this.race.update(this.gameTime);
-    this.stage.visible = !(this.race && this.mode === "arena");
+    if (this.sumo) this.sumo.update(this.gameTime, dt, t);
+    this.stage.visible = !((this.race || this.sumo) && this.mode === "arena");
 
     // 하늘: 번개 게임은 폭풍
     const storm = false;
@@ -543,6 +592,11 @@ export class PartyScene {
       const cheer2 = a.flag === "finish" ? Math.abs(Math.sin(t * 7 + obj.slot)) * 0.4 : 0;
       obj.body.position.y = (crushed ? 0.12 : 0.7) + hopY + cheer + cheer2 + idle;
       obj.feet.forEach((f) => (f.visible = !crushed));
+      // 방어: 방패 + 웅크림, 돌진: 앞으로 기울임
+      obj.shield.visible = a.flag === "block";
+      if (a.flag === "block") obj.shield.scale.setScalar(1 + Math.sin(t * 20) * 0.04);
+      const lean = a.flag === "dash" ? 0.5 : 0;
+      obj.body.rotation.x += (lean - obj.body.rotation.x) * Math.min(1, dt * 18);
 
       obj.stars.visible = a.stun;
       if (a.stun) obj.stars.rotation.y += dt * 6;

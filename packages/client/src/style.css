@@ -141,7 +141,7 @@ input[type="checkbox"] { width: 20px; height: 20px; }
 /* ---- 조작 레이어 */
 /* 게임 중(tap/joystick)일 때만 화면을 덮음. 그 외에는 아예 없음 */
 #controls { position: fixed; inset: 0; z-index: 5; touch-action: none; display: none; }
-#controls[data-mode="tap"], #controls[data-mode="joystick"], #controls[data-mode="joystick+button"] { display: block; }
+#controls[data-mode="tap"], #controls[data-mode="joystick"], #controls[data-mode="joystick+button"], #controls[data-mode="joystick+2"] { display: block; }
 .stick-base {
   position: absolute; width: 120px; height: 120px; margin: 0; border-radius: 50%;
   transform: translate(-50%, -50%); background: rgba(255,255,255,0.18); border: 2px solid rgba(255,255,255,0.5);
@@ -192,14 +192,31 @@ input[type="checkbox"] { width: 20px; height: 20px; }
   display: inline-block; width: 26px; height: 26px; border-radius: 50%; margin-right: 8px; vertical-align: -3px;
   background: radial-gradient(circle at 35% 35%, #fff3a0, #ffcc33 55%, #c99400); box-shadow: 0 0 0 2px #a87b00 inset;
 }
-.jump-btn {
-  display: none; position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom));
-  width: 96px; height: 96px; border-radius: 50%; background: rgba(255, 140, 66, 0.85); color: #fff;
-  font-weight: 900; font-size: 20px; align-items: center; justify-content: center; box-shadow: 0 6px 0 #c8642a;
+.act-btn {
+  display: none; position: absolute; border-radius: 50%; color: #fff; font-weight: 900; font-size: 20px;
+  align-items: center; justify-content: center; user-select: none;
 }
-#controls[data-mode="joystick+button"] .jump-btn { display: flex; }
-/* 키보드만 쓰는 PC에서는 점프 버튼 숨김 */
-@media (hover: hover) and (pointer: fine) { #controls .jump-btn { display: none !important; } }
+.act-btn.pressed { animation: press 0.15s; }
+@keyframes press { 50% { transform: scale(0.88); } }
+.act-btn.cool { opacity: 0.45; }
+.act-btn.jump, .act-btn.dash {
+  right: max(22px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom));
+  width: 100px; height: 100px; background: rgba(255, 120, 60, 0.9); box-shadow: 0 6px 0 #c24f1d;
+}
+.act-btn.guard {
+  right: max(138px, calc(env(safe-area-inset-right) + 116px)); bottom: max(30px, env(safe-area-inset-bottom));
+  width: 82px; height: 82px; background: rgba(60, 150, 255, 0.9); box-shadow: 0 6px 0 #1f5fb0;
+}
+#controls[data-mode="joystick+button"] .act-btn.jump { display: flex; }
+#controls[data-mode="joystick+2"] .act-btn.dash, #controls[data-mode="joystick+2"] .act-btn.guard { display: flex; }
+.key-hint { display: none; position: absolute; right: 16px; bottom: 16px; color: #fff; font-weight: 700; text-shadow: 0 2px 6px rgba(0,0,0,0.5); pointer-events: none; }
+/* 키보드/마우스 PC에서는 버튼 대신 키 안내 */
+@media (hover: hover) and (pointer: fine) {
+  #controls .act-btn { display: none !important; }
+  #controls[data-mode="joystick+button"] .key-hint, #controls[data-mode="joystick+2"] .key-hint { display: block; }
+  #controls[data-mode="joystick+button"] .key-hint::after { content: "방향키 이동 · 스페이스 점프"; }
+  #controls[data-mode="joystick+2"] .key-hint::after { content: "방향키 이동 · J/스페이스 돌진 · K/Shift 방어"; }
+}
 
 /* ---- 레이스 진행 막대 */
 .progress {

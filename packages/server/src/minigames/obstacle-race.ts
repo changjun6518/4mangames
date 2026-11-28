@@ -107,7 +107,7 @@ export class ObstacleRace extends Minigame {
       const k = len > 1 ? 1 / len : 1;
       r.inX = input.x * k;
       r.inZ = input.z * k;
-    } else if (input.type === "action" || input.type === "tap") {
+    } else if ((input.type === "action" && input.kind === "a") || input.type === "tap") {
       r.jumpUntil = this.ctx.now() + JUMP_BUFFER_MS;
     }
   }
@@ -375,7 +375,7 @@ export class ObstacleRace extends Minigame {
           if (Math.hypot(r.x - (o.x + ux * along), r.z - (o.z + uz * along)) < 0.9) barNear = true;
         }
       }
-      if ((gapAhead || barNear) && Math.random() < 0.9) this.onInput(id, { type: "action" });
+      if ((gapAhead || barNear) && Math.random() < 0.9) this.onInput(id, { type: "action", kind: "a" });
     }
   }
 

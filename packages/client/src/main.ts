@@ -37,7 +37,7 @@ const clock = new ServerClock();
 const controls = new TouchControls({
   onTap: () => room?.send("tap", { at: clock.now() }),
   onMove: (x, z) => room?.send("move", { x, z }),
-  onAction: () => room?.send("action", {}),
+  onAction: (kind) => room?.send("action", { kind }),
 });
 let lastCueSeq = -1;
 // 디버그용: 콘솔에서 __party.state로 현재 상태 확인
@@ -48,6 +48,7 @@ let lastCueSeq = -1;
   get me() {
     return room?.sessionId;
   },
+  scene,
 };
 scene.setTimeSource(() => (state?.gameT0 ? (clock.now() - state.gameT0) / 1000 : 0));
 
@@ -67,14 +68,15 @@ function playSounds(s: StateView, me: string, remainingMs: number) {
   if (p && prevMe && s.phase === "playing") {
     if (p.y > 0.15 && prevMe.y <= 0.05 && p.y < 2) sfx.jump();
     if (p.y > prevMe.y + 0.6) sfx.boing();
-    if (p.stun && !prevMe.stun) s.gameId === "coin-rain" ? sfx.boom() : sfx.bonk();
+    if (p.stun && !prevMe.stun) sfx.bonk();
+    if (p.flag === "dash" && prevMe.flag !== "dash") sfx.whoosh();
+    if (p.flag === "block" && prevMe.flag !== "block") sfx.shield();
     if (p.flag !== prevMe.flag) {
       if (p.flag === "crushed") sfx.crush();
       else if (p.flag === "fell") sfx.out();
       else if (p.flag === "finish") sfx.finish();
       else if (p.flag === "early") sfx.out();
     }
-    if (s.gameId === "coin-rain" && p.value > prevMe.value) sfx.coin();
   }
   const items = Object.keys(s.items ?? {}).length;
   prevItemCount = items;
@@ -161,12 +163,19 @@ function render() {
   );
   scene.setItems(s.items ?? {});
   scene.setCourse(inGame && s.gameId === "obstacle-race" ? s.gameData : "");
+  scene.setSumo(inGame && s.gameId === "sumo");
+  controls.setCooldown("a", s.gameId === "sumo" && (s.players[ctx.me]?.react ?? 0) > 0);
   playSounds(s, ctx.me, ctx.remainingMs);
   if (s.cueSeq !== lastCueSeq) {
     if (lastCueSeq !== -1) {
       scene.cue(s.cue);
-      if (s.cue === "flash") sfx.flash();
-      if (s.cue === "thunder") sfx.thunder();
+      const [kind, ex, ez] = s.cue.split(":");
+      if (ex !== undefined) {
+        scene.impact(kind, Number(ex), Number(ez));
+        if (kind === "parry") sfx.parry();
+        else if (kind === "block") sfx.shield();
+        else sfx.bonk();
+      }
     }
     if (s.cue === "flash") navigator.vibrate?.(30);
     lastCueSeq = s.cueSeq;

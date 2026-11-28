@@ -261,7 +261,7 @@ function myRole(s: StateView, me: string) {
 }
 
 export function playingScreen(s: StateView, ctx: ViewCtx) {
-  if (s.gameId === "coin-rain") return coinRainHud(s, ctx);
+  if (s.gameId === "sumo") return sumoHud(s, ctx);
   if (s.gameId === "obstacle-race") return raceHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
 }
@@ -278,16 +278,26 @@ function scoreChips(s: StateView, me: string, unit: string) {
     .join("");
 }
 
-function coinRainHud(s: StateView, ctx: ViewCtx) {
+function sumoHud(s: StateView, ctx: ViewCtx) {
   const me = s.players[ctx.me];
+  const chips = orderedPlayers(s)
+    .map(
+      (p) =>
+        `<div class="chip ${p.id === ctx.me ? "mine" : ""} ${p.flag === "fell" ? "stunned" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(
+          p.nickname,
+        )}${p.flag === "fell" ? ' <span class="bad">탈락</span>' : ""}${p.value ? `<b>${p.value}KO</b>` : ""}</div>`,
+    )
+    .join("");
+  let banner = "";
+  if (me?.flag === "fell") banner = '<div class="banner bad">풍덩! 관전 중</div>';
+  else if (me?.stun) banner = '<div class="banner bad">으악!</div>';
   return `
-  <div class="game-hud">
+  <div class="game-hud sumo">
     <div class="hud-top">
       <div class="timer">${secs(ctx.remainingMs)}</div>
-      <div class="chips">${scoreChips(s, ctx.me, "")}</div>
+      <div class="chips">${chips}</div>
     </div>
-    ${me?.stun ? '<div class="banner bad">펑! 기절</div>' : ""}
-    <div class="mine-big">🪙 ${me?.value ?? 0}</div>
+    ${banner}
   </div>`;
 }
 

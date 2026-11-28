@@ -71,5 +71,11 @@ export const sfx = {
   },
   finish: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, { type: "square", vol: 0.12, delay: i * 0.09 })),
   thunder: () => noise(1.2, 0.5, 250),
+  whoosh: () => noise(0.18, 0.3, 2500),
+  shield: () => tone(520, 0.12, { type: "triangle", to: 780, vol: 0.18 }),
+  parry: () => {
+    tone(1200, 0.25, { type: "square", to: 1800, vol: 0.15 });
+    tone(600, 0.3, { type: "triangle", vol: 0.2 });
+  },
   flash: () => noise(0.25, 0.4, 4000),
 };

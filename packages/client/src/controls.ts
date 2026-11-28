@@ -8,7 +8,7 @@ export type ControlMode = "none" | Controls;
 export interface ControlHandlers {
   onTap(): void;
   onMove(x: number, z: number): void;
-  onAction(): void;
+  onAction(kind: "a" | "b"): void;
 }
 
 const STICK_RADIUS = 60; // px
@@ -43,6 +43,11 @@ export class TouchControls {
     setInterval(() => this.flush(), SEND_EVERY_MS);
   }
 
+  /** 버튼 쿨타임 표시 */
+  setCooldown(act: "a" | "b", cooling: boolean) {
+    this.el.querySelector(`[data-act="${act}"].act-btn`)?.classList.toggle("cool", cooling);
+  }
+
   setMode(mode: ControlMode) {
     if (mode === this.mode) return;
     this.mode = mode;
@@ -63,10 +68,19 @@ export class TouchControls {
       navigator.vibrate?.(8);
       return;
     }
-    // 점프 버튼 (오른쪽 아래), 또는 조이스틱을 잡은 채 두 번째 손가락
-    if (this.mode === "joystick+button" && ((e.target as HTMLElement).closest(".jump-btn") || this.pointerId !== null)) {
-      this.h.onAction();
+    // 오른쪽 버튼들 (점프 / 돌진 / 방어)
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+    if (btn && (this.mode === "joystick+button" || this.mode === "joystick+2")) {
+      this.h.onAction(btn.dataset.act === "b" ? "b" : "a");
+      btn.classList.remove("pressed");
+      void btn.offsetWidth;
+      btn.classList.add("pressed");
       navigator.vibrate?.(8);
+      return;
+    }
+    // 조이스틱을 잡은 채 두 번째 손가락 = 첫째 버튼
+    if (this.mode === "joystick+button" && this.pointerId !== null) {
+      this.h.onAction("a");
       return;
     }
     if (this.pointerId !== null) return;
@@ -128,8 +142,20 @@ export class TouchControls {
     }
     if (this.mode === "joystick+button" && down && (k === "Space" || k === "KeyJ" || k === "KeyK") && !e.repeat) {
       e.preventDefault();
-      this.h.onAction();
+      this.h.onAction("a");
       return;
+    }
+    if (this.mode === "joystick+2" && down && !e.repeat) {
+      if (k === "Space" || k === "KeyJ" || k === "KeyZ") {
+        e.preventDefault();
+        this.h.onAction("a");
+        return;
+      }
+      if (k === "KeyK" || k === "ShiftLeft" || k === "ShiftRight" || k === "KeyX") {
+        e.preventDefault();
+        this.h.onAction("b");
+        return;
+      }
     }
     if (!dirKey) return;
     e.preventDefault();
@@ -148,7 +174,7 @@ export class TouchControls {
   }
 
   private flush(force = false) {
-    if (this.mode !== "joystick" && this.mode !== "joystick+button") return;
+    if (this.mode !== "joystick" && this.mode !== "joystick+button" && this.mode !== "joystick+2") return;
     const v = this.pointerId !== null ? this.vec : this.keyVec;
     const now = performance.now();
     const x = Math.round(v.x * 50) / 50;

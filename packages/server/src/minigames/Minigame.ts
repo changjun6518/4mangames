@@ -26,7 +26,8 @@ export type MinigameInput =
   | { type: "tap"; at: number }
   /** 조이스틱 방향, 길이 0~1 */
   | { type: "move"; x: number; z: number }
-  | { type: "action" };
+  /** 버튼: a = 첫째(점프/돌진), b = 둘째(방어) */
+  | { type: "action"; kind: "a" | "b" };
 
 export abstract class Minigame {
   abstract readonly id: string;

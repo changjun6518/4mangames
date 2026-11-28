@@ -38,7 +38,7 @@ export const MODE_LABEL: Record<GameMode, string> = {
   "1v3": "1대3",
 };
 
-export type Controls = "tap" | "joystick" | "joystick+button";
+export type Controls = "tap" | "joystick" | "joystick+button" | "joystick+2";
 
 export interface MinigameInfo {
   id: string;
@@ -67,14 +67,14 @@ export const MINIGAMES: MinigameInfo[] = [
     valueUnit: "등",
   },
   {
-    id: "coin-rain",
-    name: "코인 소나기",
+    id: "sumo",
+    name: "밀어내기 아레나",
     mode: "ffa",
-    description: "하늘에서 떨어지는 코인을 주우세요. 빨간 표시는 폭탄! 맞으면 2초 기절하고 코인 절반을 떨굽니다.",
-    howTo: "방향키/WASD로 이동 (폰: 화면을 누른 채 끌기)",
-    controls: "joystick",
+    description: "돌진으로 상대를 밀어 떨어뜨리세요! 방어하면 돌진을 막고 오히려 튕겨 냅니다. 바닥은 시간이 갈수록 가장자리부터 무너져요. 마지막까지 남으면 승리.",
+    howTo: "방향키/WASD 이동, J(또는 스페이스) 돌진, K(또는 Shift) 방어 (폰: 끌기 + 돌진/방어 버튼)",
+    controls: "joystick+2",
     minPlayers: 1,
-    valueUnit: "개",
+    valueUnit: "",
   },
 ];
 
@@ -104,8 +104,8 @@ export interface ClientMessages {
   tap: { at?: number };
   /** 조이스틱 방향 (길이 0~1). 화면 오른쪽 = +x, 화면 아래쪽 = +z */
   move: { x: number; z: number };
-  /** 버튼 (대시 등) */
-  action: Record<string, never>;
+  /** 버튼. kind "a" = 첫째 버튼(점프/돌진), "b" = 둘째 버튼(방어) */
+  action: { kind?: "a" | "b" };
   addBot: Record<string, never>;
   removeBot: { id: string };
   backToLobby: Record<string, never>;
@@ -133,3 +133,4 @@ export function normalizeCode(raw: string): string {
 }
 
 export * from "./race.ts";
+export * from "./sumo.ts";

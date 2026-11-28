@@ -39,9 +39,9 @@ async function main() {
     console.log("5번째 입장 거절 OK:", e.message);
   }
 
-  host.send("settings", { randomGames: false, minigames: ["coin-rain"] });
+  host.send("settings", { randomGames: false, minigames: ["sumo"] });
   await waitFor(host, (s) => s.settings.minigames.length === 1);
-  host.send("settings", { minigames: ["coin-rain", "obstacle-race"] });
+  host.send("settings", { minigames: ["sumo", "obstacle-race"] });
   await waitFor(host, (s) => s.settings.minigames.length === 2);
   host.send("settings", { rounds: 5, randomGames: true, doubleLast: true });
   // 랜덤이면 전체 미니게임 (레이스 포함)
@@ -55,6 +55,7 @@ async function main() {
       if (r.state.phase !== "playing") return;
       const a = Math.random() * Math.PI * 2;
       r.send("move", { x: Math.cos(a), z: Math.sin(a) });
+      if (Math.random() < 0.1) r.send("action", { kind: Math.random() < 0.5 ? "a" : "b" });
       if (r.state.cue === "flash" || Math.random() < 0.02) r.send("tap", { at: Date.now() });
     }, 120 + i * 30),
   );
