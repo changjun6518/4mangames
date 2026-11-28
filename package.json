@@ -1,0 +1,17 @@
+{
+  "name": "party",
+  "private": true,
+  "workspaces": ["packages/shared", "packages/server", "packages/client"],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c blue,green \"npm:dev -w @party/server\" \"npm:dev -w @party/client\"",
+    "build": "npm run build -w @party/client",
+    "start": "npm run build && npm run start -w @party/server",
+    "test": "npm test -w @party/server",
+    "e2e": "npm run e2e -w @party/server",
+    "typecheck": "npm run typecheck -w @party/server && npm run typecheck -w @party/client"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "typescript": "^5.7.0"
+  }
+}

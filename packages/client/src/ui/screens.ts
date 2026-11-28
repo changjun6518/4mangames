@@ -1,0 +1,309 @@
+// 화면별 HTML. 버튼은 data-action 속성으로 main.ts의 이벤트 위임에 연결됩니다.
+import {
+  MAX_PLAYERS,
+  MINIGAMES,
+  MODE_LABEL,
+  PLAYER_COLORS,
+  ROUND_OPTIONS,
+  TEAM_COLORS,
+  TEAM_NAMES,
+  getMinigameInfo,
+} from "@party/shared";
+
+export interface PlayerView {
+  id: string;
+  nickname: string;
+  color: number;
+  ready: boolean;
+  isHost: boolean;
+  connected: boolean;
+  isBot: boolean;
+  joinOrder: number;
+  total: number;
+  firsts: number;
+  lastRound: number;
+  roundPoints: number;
+  rank: number;
+  team: number;
+  role: string;
+  value: number;
+}
+
+export interface StateView {
+  code: string;
+  phase: string;
+  hostId: string;
+  players: Record<string, PlayerView>;
+  settings: { rounds: number; randomGames: boolean; minigames: string[]; doubleLast: boolean };
+  round: number;
+  totalRounds: number;
+  gameId: string;
+  doubleRound: boolean;
+  phaseEndsAt: number;
+  gameText: string;
+  gameGoal: number;
+  ranking: string[];
+}
+
+export interface ViewCtx {
+  me: string;
+  /** 현재 단계 남은 시간(ms) */
+  remainingMs: number;
+  shareUrl: string;
+}
+
+export function esc(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+export function orderedPlayers(s: StateView): PlayerView[] {
+  return Object.values(s.players).sort((a, b) => a.joinOrder - b.joinOrder);
+}
+
+const colorHex = (p: PlayerView) => PLAYER_COLORS[p.color]?.hex ?? "#999";
+
+function nameTag(p: PlayerView, me: string) {
+  return `<span class="dot" style="background:${colorHex(p)}"></span><span class="name">${esc(p.nickname)}</span>${
+    p.id === me ? '<span class="me">나</span>' : ""
+  }${p.isHost ? '<span class="crown" title="호스트">👑</span>' : ""}${p.isBot ? '<span class="tag">봇</span>' : ""}${
+    !p.connected ? '<span class="tag warn">끊김</span>' : ""
+  }`;
+}
+
+function secs(ms: number) {
+  return Math.max(0, Math.ceil(ms / 1000));
+}
+
+// ------------------------------------------------------------------ 첫 화면
+
+export function homeScreen(opts: { nickname: string; code: string; busy: boolean; fromLink: boolean }) {
+  return `
+  <div class="panel home">
+    <h1>파티 게임</h1>
+    <p class="sub">친구 4명이 폰으로 같이 하는 미니게임</p>
+    <label class="field">닉네임
+      <input id="nickname" maxlength="10" value="${esc(opts.nickname)}" placeholder="10자 이내" autocomplete="off" />
+    </label>
+    ${
+      opts.fromLink
+        ? `<p class="joining">방 <b>${esc(opts.code)}</b>에 들어갑니다</p>
+           <button class="primary big" data-action="join" ${opts.busy ? "disabled" : ""}>입장</button>
+           <button class="link" data-action="forgetLink">다른 방 / 새 방</button>`
+        : `<button class="primary big" data-action="create" ${opts.busy ? "disabled" : ""}>방 만들기</button>
+           <div class="or">또는 방 코드로 입장</div>
+           <div class="row">
+             <input id="code" class="code-input" maxlength="4" value="${esc(opts.code)}" placeholder="ABCD" autocomplete="off" autocapitalize="characters" />
+             <button data-action="join" ${opts.busy ? "disabled" : ""}>입장</button>
+           </div>`
+    }
+  </div>`;
+}
+
+export function messageScreen(title: string, body = "") {
+  return `<div class="panel center"><h2>${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ""}</div>`;
+}
+
+// ------------------------------------------------------------------ 로비
+
+export function lobbyScreen(s: StateView, ctx: ViewCtx) {
+  const players = orderedPlayers(s);
+  const me = s.players[ctx.me];
+  const isHost = s.hostId === ctx.me;
+  const taken = new Set(players.filter((p) => p.id !== ctx.me).map((p) => p.color));
+
+  const slots = Array.from({ length: MAX_PLAYERS }, (_, i) => {
+    const p = players[i];
+    if (!p) return `<li class="slot empty">기다리는 중…</li>`;
+    const status = p.isHost ? '<span class="status host">호스트</span>' : p.ready ? '<span class="status ok">준비 완료</span>' : '<span class="status">대기</span>';
+    const remove = isHost && p.isBot ? `<button class="mini" data-action="removeBot" data-id="${p.id}">빼기</button>` : "";
+    return `<li class="slot ${p.ready || p.isHost ? "ready" : ""}">${nameTag(p, ctx.me)} ${status} ${remove}</li>`;
+  }).join("");
+
+  const swatches = PLAYER_COLORS.map(
+    (c, i) =>
+      `<button class="swatch ${me?.color === i ? "sel" : ""}" style="background:${c.hex}" data-action="color" data-color="${i}" ${
+        taken.has(i) ? "disabled" : ""
+      } aria-label="${c.name}"></button>`,
+  ).join("");
+
+  const nonHostReady = players.filter((p) => !p.isHost && p.connected).every((p) => p.ready);
+
+  return `
+  <div class="lobby">
+    <section class="panel">
+      <div class="code-box">
+        <div class="label">방 코드</div>
+        <div class="code">${esc(s.code)}</div>
+        <input class="share" readonly value="${esc(ctx.shareUrl)}" data-action="selectShare" />
+        <button class="mini" data-action="share">링크 공유</button>
+      </div>
+      <ul class="slots">${slots}</ul>
+      <div class="me-controls">
+        <div class="swatches">${swatches}</div>
+        <div class="row">
+          <button data-action="rename">이름 변경</button>
+          ${!isHost ? `<button class="${me?.ready ? "" : "primary"}" data-action="ready">${me?.ready ? "준비 취소" : "준비"}</button>` : ""}
+          <button class="ghost" data-action="leave">나가기</button>
+        </div>
+      </div>
+    </section>
+    <section class="panel settings">
+      ${settingsBlock(s, isHost)}
+      ${
+        isHost
+          ? `<div class="row">
+              <button data-action="addBot" ${players.length >= MAX_PLAYERS ? "disabled" : ""}>봇 추가</button>
+              <button class="primary big" data-action="start" ${nonHostReady ? "" : "disabled"}>시작</button>
+            </div>
+            ${nonHostReady ? "" : '<p class="hint">모두 준비하면 시작할 수 있어요</p>'}`
+          : `<p class="hint">호스트가 설정하고 시작합니다</p>`
+      }
+    </section>
+  </div>`;
+}
+
+function settingsBlock(s: StateView, isHost: boolean) {
+  const st = s.settings;
+  const dis = isHost ? "" : "disabled";
+  const rounds = ROUND_OPTIONS.map(
+    (n) => `<button class="seg ${st.rounds === n ? "sel" : ""}" data-action="rounds" data-n="${n}" ${dis}>${n}판</button>`,
+  ).join("");
+  const games = MINIGAMES.map(
+    (m) => `<label class="check ${st.randomGames ? "muted" : ""}">
+      <input type="checkbox" data-action="toggleGame" data-id="${m.id}" ${st.minigames.includes(m.id) ? "checked" : ""} ${
+        isHost && !st.randomGames ? "" : "disabled"
+      } />
+      ${esc(m.name)} <span class="tag">${MODE_LABEL[m.mode]}</span>${m.dummy ? ' <span class="tag dim">테스트</span>' : ""}
+    </label>`,
+  ).join("");
+  return `
+    <h3>설정</h3>
+    <div class="setting"><span>판 수</span><div class="segs">${rounds}</div></div>
+    <div class="setting"><span>미니게임</span>
+      <label class="switch"><input type="checkbox" data-action="random" ${st.randomGames ? "checked" : ""} ${dis}/> 랜덤(전부)</label>
+    </div>
+    <div class="games">${games}</div>
+    <div class="setting"><span>마지막 판 2배</span>
+      <label class="switch"><input type="checkbox" data-action="doubleLast" ${st.doubleLast ? "checked" : ""} ${dis}/> 켜기</label>
+    </div>`;
+}
+
+// ------------------------------------------------------------------ 판 진행
+
+function roundBadge(s: StateView) {
+  return `<div class="round-badge">${s.round} / ${s.totalRounds}판${s.doubleRound ? ' <span class="double">점수 2배!</span>' : ""}</div>`;
+}
+
+function assignment(s: StateView, me: string) {
+  const info = getMinigameInfo(s.gameId);
+  const players = orderedPlayers(s);
+  if (info?.mode === "2v2") {
+    return `<div class="teams">${[0, 1]
+      .map(
+        (t) => `<div class="team" style="border-color:${TEAM_COLORS[t]}"><b style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]}</b>
+        ${players
+          .filter((p) => p.team === t)
+          .map((p) => `<div>${nameTag(p, me)}</div>`)
+          .join("")}</div>`,
+      )
+      .join('<div class="vs">VS</div>')}</div>`;
+  }
+  if (info?.mode === "1v3") {
+    const solo = players.filter((p) => p.role === "solo");
+    const trio = players.filter((p) => p.role === "trio");
+    return `<div class="teams"><div class="team solo"><b>혼자</b>${solo.map((p) => `<div>${nameTag(p, me)}</div>`).join("")}</div>
+      <div class="vs">VS</div><div class="team"><b>셋</b>${trio.map((p) => `<div>${nameTag(p, me)}</div>`).join("")}</div></div>`;
+  }
+  return "";
+}
+
+export function introScreen(s: StateView, ctx: ViewCtx) {
+  const info = getMinigameInfo(s.gameId);
+  return `
+  <div class="panel center intro">
+    ${roundBadge(s)}
+    <div class="mode">${info ? MODE_LABEL[info.mode] : ""}</div>
+    <h2>${esc(info?.name ?? s.gameId)}</h2>
+    <p class="desc">${esc(info?.description ?? "")}</p>
+    ${assignment(s, ctx.me)}
+    <p class="hint">${secs(ctx.remainingMs)}초 뒤 시작</p>
+  </div>`;
+}
+
+export function countdownScreen(s: StateView, ctx: ViewCtx) {
+  const n = secs(ctx.remainingMs);
+  return `<div class="countdown"><div class="num">${n > 0 ? n : "시작!"}</div>${myRole(s, ctx.me)}</div>`;
+}
+
+function myRole(s: StateView, me: string) {
+  const p = s.players[me];
+  if (!p) return "";
+  if (p.team >= 0) return `<div class="my-role" style="color:${TEAM_COLORS[p.team]}">나는 ${TEAM_NAMES[p.team]}</div>`;
+  if (p.role === "solo") return `<div class="my-role">나는 혼자!</div>`;
+  if (p.role === "trio") return `<div class="my-role">나는 셋 쪽</div>`;
+  return "";
+}
+
+export function playingScreen(s: StateView, ctx: ViewCtx) {
+  const players = orderedPlayers(s);
+  const goal = Math.max(1, s.gameGoal);
+  const bars = players
+    .map((p) => {
+      const pct = Math.min(100, (p.value / goal) * 100);
+      const c = p.team >= 0 ? TEAM_COLORS[p.team] : colorHex(p);
+      return `<div class="bar-row"><span class="who">${nameTag(p, ctx.me)}</span><div class="bar"><div style="width:${pct}%;background:${c}"></div></div><b>${p.value}</b></div>`;
+    })
+    .join("");
+  return `
+  <div class="playing">
+    <div class="hud">
+      <div class="timer">${secs(ctx.remainingMs)}</div>
+      <div class="game-text">${esc(s.gameText)}</div>
+      ${myRole(s, ctx.me)}
+    </div>
+    <div class="bars">${bars}</div>
+    <button class="tap" data-tap="1">탭!</button>
+  </div>`;
+}
+
+export function roundResultScreen(s: StateView, ctx: ViewCtx) {
+  const players = orderedPlayers(s).sort((a, b) => b.total - a.total);
+  const rows = players
+    .map(
+      (p) => `<tr><td>${nameTag(p, ctx.me)}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+    )
+    .join("");
+  const last = s.round >= s.totalRounds;
+  return `
+  <div class="panel center result">
+    ${roundBadge(s)}
+    <h2>${esc(getMinigameInfo(s.gameId)?.name ?? "")} 결과</h2>
+    <table><thead><tr><th>이름</th><th>이번 판</th><th>총점</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="hint">${last ? "최종 결과까지" : "다음 판까지"} ${secs(ctx.remainingMs)}초</p>
+  </div>`;
+}
+
+export function finalScreen(s: StateView, ctx: ViewCtx) {
+  const isHost = s.hostId === ctx.me;
+  const medal = ["", "🥇", "🥈", "🥉", "4"];
+  const rows = s.ranking
+    .map((id) => s.players[id])
+    .filter(Boolean)
+    .map(
+      (p) =>
+        `<li class="rank-${p.rank}"><span class="place">${medal[p.rank] ?? p.rank}</span>${nameTag(p, ctx.me)}<span class="score">${p.total}점</span><span class="sub">1등 ${p.firsts}번</span></li>`,
+    )
+    .join("");
+  const winner = s.players[s.ranking[0]];
+  return `
+  <div class="panel center final">
+    <h2>최종 순위</h2>
+    ${winner ? `<p class="winner">${esc(winner.nickname)} 우승!</p>` : ""}
+    <ol class="podium">${rows}</ol>
+    <p class="hint">동점이면 1등 횟수, 그다음 마지막 판 점수로 정합니다</p>
+    <div class="row">
+      ${isHost ? '<button class="primary big" data-action="backToLobby">한 번 더 (로비로)</button>' : '<p class="hint">호스트가 다음 게임을 시작할 수 있어요</p>'}
+      <button class="ghost" data-action="leave">나가기</button>
+    </div>
+  </div>`;
+}

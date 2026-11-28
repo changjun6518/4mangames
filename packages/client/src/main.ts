@@ -1,0 +1,355 @@
+// 클라이언트는 입력을 보내고 그리기만 합니다. 게임 판단은 전부 서버.
+import "./style.css";
+import type { Room } from "colyseus.js";
+import { CODE_LENGTH, PLAYER_COLORS, normalizeCode, sanitizeNickname } from "@party/shared";
+import {
+  ServerClock,
+  clearSession,
+  createRoom,
+  joinRoom,
+  loadSession,
+  reconnect,
+  reconnectLoop,
+  saveSession,
+  send,
+} from "./net.ts";
+import { PartyScene } from "./scene.ts";
+import {
+  countdownScreen,
+  finalScreen,
+  homeScreen,
+  introScreen,
+  lobbyScreen,
+  messageScreen,
+  orderedPlayers,
+  playingScreen,
+  roundResultScreen,
+  type StateView,
+  type ViewCtx,
+} from "./ui/screens.ts";
+
+const app = document.getElementById("app")!;
+const toastEl = document.getElementById("toast")!;
+const scene = new PartyScene(document.getElementById("scene") as HTMLCanvasElement);
+const clock = new ServerClock();
+
+const NICK_KEY = "party.nickname";
+
+let room: Room | null = null;
+let state: StateView | null = null;
+let linkCode = parseLinkCode();
+let busy = false;
+let reconnecting: string | null = null;
+let lastHtml = "";
+
+function parseLinkCode(): string {
+  const m = location.pathname.match(/^\/r\/([A-Za-z]{4})\/?$/);
+  return m ? normalizeCode(m[1]) : "";
+}
+
+function toast(msg: string) {
+  toastEl.textContent = msg;
+  toastEl.hidden = false;
+  clearTimeout((toast as any)._t);
+  (toast as any)._t = setTimeout(() => (toastEl.hidden = true), 3000);
+}
+
+function setHtml(html: string) {
+  if (html === lastHtml) return;
+  lastHtml = html;
+  app.innerHTML = html;
+}
+
+// ------------------------------------------------------------------ 그리기
+
+function render() {
+  if (reconnecting) {
+    setHtml(messageScreen("다시 연결하는 중…", reconnecting));
+    return;
+  }
+  if (!room || !state) {
+    scene.setPhase("home");
+    scene.setActors([]);
+    setHtml(
+      homeScreen({
+        nickname: (document.getElementById("nickname") as HTMLInputElement)?.value ?? localStorage.getItem(NICK_KEY) ?? "",
+        code: (document.getElementById("code") as HTMLInputElement)?.value ?? linkCode,
+        busy,
+        fromLink: !!linkCode,
+      }),
+    );
+    return;
+  }
+
+  const s = state;
+  const ctx: ViewCtx = {
+    me: room.sessionId,
+    remainingMs: s.phaseEndsAt ? s.phaseEndsAt - clock.now() : 0,
+    shareUrl: `${location.origin}/r/${s.code}`,
+  };
+
+  scene.setPhase(s.phase);
+  scene.setActors(
+    orderedPlayers(s).map((p) => ({
+      id: p.id,
+      color: PLAYER_COLORS[p.color]?.hex ?? "#999",
+      ready: p.ready || p.isHost,
+      connected: p.connected,
+      value: p.value,
+      rank: p.rank,
+    })),
+  );
+
+  document.body.dataset.phase = s.phase;
+  switch (s.phase) {
+    case "lobby":
+      return setHtml(lobbyScreen(s, ctx));
+    case "intro":
+      return setHtml(introScreen(s, ctx));
+    case "countdown":
+      return setHtml(countdownScreen(s, ctx));
+    case "playing":
+      return setHtml(playingScreen(s, ctx));
+    case "roundResult":
+      return setHtml(roundResultScreen(s, ctx));
+    case "final":
+      return setHtml(finalScreen(s, ctx));
+  }
+}
+
+// 남은 시간 표시용
+setInterval(() => {
+  if (state && state.phaseEndsAt) render();
+}, 200);
+
+// ------------------------------------------------------------------ 방 연결
+
+function attachRoom(r: Room) {
+  room = r;
+  saveSession(r);
+  clock.attach(r);
+  history.replaceState(null, "", `/r/${r.roomId}`);
+  linkCode = r.roomId;
+
+  r.onStateChange((s: any) => {
+    state = s.toJSON() as StateView;
+    render();
+  });
+  r.onMessage("error", (msg: { message: string }) => toast(msg.message));
+  r.onLeave(async (code) => {
+    // 1000 = 직접 나감, 4000번대 = 서버가 정상적으로 내보냄
+    const token = r.reconnectionToken;
+    room = null;
+    state = null;
+    if (code === 1000 || code >= 4000) {
+      clearSession();
+      render();
+      return;
+    }
+    reconnecting = "잠시만 기다려 주세요";
+    render();
+    const again = await reconnectLoop(token, (left) => {
+      reconnecting = `${left}초 안에 다시 연결을 시도합니다`;
+      render();
+    });
+    reconnecting = null;
+    if (again) attachRoom(again);
+    else {
+      clearSession();
+      toast("연결이 끊겼어요");
+      render();
+    }
+  });
+}
+
+function readNickname() {
+  const raw = (document.getElementById("nickname") as HTMLInputElement)?.value ?? "";
+  const nickname = sanitizeNickname(raw);
+  localStorage.setItem(NICK_KEY, nickname);
+  return nickname;
+}
+
+async function doCreate() {
+  busy = true;
+  render();
+  try {
+    attachRoom(await createRoom({ nickname: readNickname() }));
+  } catch (e) {
+    toast(`방을 만들 수 없어요: ${errMsg(e)}`);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+async function doJoin() {
+  const code = linkCode || normalizeCode((document.getElementById("code") as HTMLInputElement)?.value ?? "");
+  if (code.length !== CODE_LENGTH) {
+    toast("방 코드 4글자를 입력하세요");
+    return;
+  }
+  busy = true;
+  render();
+  try {
+    attachRoom(await joinRoom(code, { nickname: readNickname() }));
+  } catch (e) {
+    const m = errMsg(e);
+    toast(/not found|찾을 수/i.test(m) ? `방 ${code}을(를) 찾을 수 없어요` : m.includes("locked") ? "방이 가득 찼거나 게임 중이에요" : m);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+function errMsg(e: unknown) {
+  return (e as any)?.message ?? String(e);
+}
+
+async function leave() {
+  const r = room;
+  clearSession();
+  history.replaceState(null, "", "/");
+  linkCode = "";
+  room = null;
+  state = null;
+  render();
+  await r?.leave(true);
+}
+
+async function share() {
+  const url = `${location.origin}/r/${state?.code}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "파티 게임", text: `방 코드 ${state?.code}`, url });
+      return;
+    } catch {
+      /* 취소 */
+    }
+  }
+  const input = document.querySelector<HTMLInputElement>("input.share");
+  input?.select();
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(url);
+    else document.execCommand("copy");
+    toast("링크를 복사했어요");
+  } catch {
+    toast("링크를 길게 눌러 복사하세요");
+  }
+}
+
+// ------------------------------------------------------------------ 입력
+
+app.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-action]");
+  if (!el || (el as HTMLButtonElement).disabled) return;
+  const a = el.dataset.action;
+  const r = room;
+  switch (a) {
+    case "create":
+      return void doCreate();
+    case "join":
+      return void doJoin();
+    case "forgetLink":
+      linkCode = "";
+      history.replaceState(null, "", "/");
+      lastHtml = "";
+      return render();
+    case "selectShare":
+      return (el as HTMLInputElement).select();
+    case "share":
+      return void share();
+    case "leave":
+      return void leave();
+  }
+  if (!r || !state) return;
+  const me = state.players[r.sessionId];
+  switch (a) {
+    case "color":
+      return send(r, "setProfile", { color: Number(el.dataset.color) });
+    case "rename": {
+      const n = prompt("새 닉네임 (10자 이내)", me?.nickname ?? "");
+      if (n !== null) {
+        localStorage.setItem(NICK_KEY, sanitizeNickname(n));
+        send(r, "setProfile", { nickname: n });
+      }
+      return;
+    }
+    case "ready":
+      return send(r, "ready", { ready: !me?.ready });
+    case "rounds":
+      return send(r, "settings", { rounds: Number(el.dataset.n) });
+    case "addBot":
+      return send(r, "addBot", {});
+    case "removeBot":
+      return send(r, "removeBot", { id: el.dataset.id! });
+    case "start":
+      return send(r, "start", {});
+    case "backToLobby":
+      return send(r, "backToLobby", {});
+  }
+});
+
+app.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  const r = room;
+  if (!r || !state) return;
+  switch (el.dataset.action) {
+    case "random":
+      return send(r, "settings", { randomGames: el.checked });
+    case "doubleLast":
+      return send(r, "settings", { doubleLast: el.checked });
+    case "toggleGame": {
+      const set = new Set(state.settings.minigames);
+      if (el.checked) set.add(el.dataset.id!);
+      else set.delete(el.dataset.id!);
+      return send(r, "settings", { minigames: [...set] });
+    }
+  }
+});
+
+// 탭은 click보다 빠른 pointerdown으로 (지연 없음, 연타 가능)
+app.addEventListener("pointerdown", (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tap]");
+  if (!el || !room || state?.phase !== "playing") return;
+  e.preventDefault();
+  room.send("tap", {});
+  el.classList.remove("hit");
+  void el.offsetWidth;
+  el.classList.add("hit");
+  navigator.vibrate?.(10);
+});
+
+app.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const id = (e.target as HTMLElement).id;
+  if (id === "code") void doJoin();
+  if (id === "nickname") void (linkCode ? doJoin() : doCreate());
+});
+
+// 개발용: 키보드 스페이스로도 탭 (PC 브라우저 테스트)
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && room && state?.phase === "playing" && !e.repeat) {
+    e.preventDefault();
+    room.send("tap", {});
+  }
+});
+
+// ------------------------------------------------------------------ 시작
+
+(async function boot() {
+  const saved = loadSession();
+  if (saved && (!linkCode || saved.roomId === linkCode)) {
+    reconnecting = "이전 방으로 돌아가는 중";
+    render();
+    try {
+      const r = await reconnect(saved.token);
+      reconnecting = null;
+      attachRoom(r);
+      return;
+    } catch {
+      clearSession();
+    }
+    reconnecting = null;
+  }
+  render();
+})();

@@ -1,0 +1,386 @@
+// 방 하나 = 친구 4명의 한 세션. 로비, 설정, 판 진행, 점수 합산, 최종 순위.
+import { Room, type Client } from "@colyseus/core";
+import {
+  CODE_ALPHABET,
+  CODE_LENGTH,
+  MAX_PLAYERS,
+  MINIGAMES,
+  PHASE_MS,
+  PLAYER_COLORS,
+  RECONNECT_SECONDS,
+  ROUND_OPTIONS,
+  getMinigameInfo,
+  sanitizeNickname,
+  type ClientMessages,
+  type JoinOptions,
+  type Phase,
+} from "@party/shared";
+import { PartyState, Player } from "./schema.ts";
+import { buildSchedule, assignTeams, pickSolo } from "../core/schedule.ts";
+import { pointsForRound, rankStandings, roundTopIds, compareStandings, type Standing } from "../core/scoring.ts";
+import type { Minigame } from "../minigames/Minigame.ts";
+import { MINIGAME_FACTORIES } from "../minigames/registry.ts";
+
+const TICK_MS = 1000 / 30;
+const TAP_LIMIT_PER_SEC = 15;
+const BOT_NAMES = ["봇 토끼", "봇 거북", "봇 여우", "봇 곰"];
+
+const usedCodes = new Set<string>();
+
+function generateCode(): string {
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    let code = "";
+    for (let i = 0; i < CODE_LENGTH; i++) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    if (!usedCodes.has(code)) return code;
+  }
+  throw new Error("방 코드를 만들 수 없습니다");
+}
+
+export class PartyRoom extends Room<PartyState> {
+  maxClients = MAX_PLAYERS;
+
+  private joinCounter = 0;
+  private schedule: string[] = [];
+  private minigame: Minigame | null = null;
+  private lastSoloId: string | null = null;
+  private tapTimes = new Map<string, number[]>();
+  private botRates = new Map<string, number>();
+
+  onCreate() {
+    this.roomId = generateCode();
+    usedCodes.add(this.roomId);
+    this.setState(new PartyState());
+    this.state.code = this.roomId;
+    this.state.settings.minigames.push(...MINIGAMES.map((m) => m.id));
+
+    this.onMessage("ping", (client, msg: ClientMessages["ping"]) => {
+      client.send("pong", { t: msg?.t ?? 0, server: Date.now() });
+    });
+    this.onMessage("setProfile", (client, msg: ClientMessages["setProfile"]) => this.handleProfile(client, msg));
+    this.onMessage("ready", (client, msg: ClientMessages["ready"]) => {
+      const p = this.state.players.get(client.sessionId);
+      if (p && this.state.phase === "lobby") p.ready = !!msg?.ready;
+    });
+    this.onMessage("settings", (client, msg: ClientMessages["settings"]) => this.handleSettings(client, msg));
+    this.onMessage("start", (client) => this.handleStart(client));
+    this.onMessage("tap", (client) => this.handleTap(client.sessionId));
+    this.onMessage("addBot", (client) => this.handleAddBot(client));
+    this.onMessage("removeBot", (client, msg: ClientMessages["removeBot"]) => this.handleRemoveBot(client, msg));
+    this.onMessage("backToLobby", (client) => this.handleBackToLobby(client));
+
+    this.setSimulationInterval((dt) => this.update(dt), TICK_MS);
+    console.log(`[room ${this.roomId}] 생성`);
+  }
+
+  onJoin(client: Client, options: JoinOptions) {
+    if (this.state.phase !== "lobby") throw new Error("이미 게임이 진행 중인 방입니다");
+    if (this.state.players.size >= MAX_PLAYERS) throw new Error("방이 가득 찼습니다 (최대 4명)");
+
+    const p = new Player();
+    p.id = client.sessionId;
+    p.nickname = sanitizeNickname(options?.nickname);
+    p.color = this.freeColor(options?.color);
+    p.joinOrder = this.joinCounter++;
+    this.state.players.set(p.id, p);
+    if (!this.state.hostId) this.setHost(p.id);
+    this.updateLock();
+    console.log(`[room ${this.roomId}] 입장: ${p.nickname} (${this.state.players.size}명)`);
+  }
+
+  async onLeave(client: Client, consented: boolean) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p) return;
+    p.connected = false;
+    if (!consented) {
+      try {
+        await this.allowReconnection(client, RECONNECT_SECONDS);
+        p.connected = true;
+        console.log(`[room ${this.roomId}] 재접속: ${p.nickname}`);
+        return;
+      } catch {
+        // 30초 안에 안 돌아옴
+      }
+    }
+    this.dropPlayer(p);
+  }
+
+  onDispose() {
+    usedCodes.delete(this.roomId);
+    console.log(`[room ${this.roomId}] 닫힘`);
+  }
+
+  // ---------------------------------------------------------------- 로비
+
+  private handleProfile(client: Client, msg: ClientMessages["setProfile"]) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || this.state.phase !== "lobby") return;
+    if (msg?.nickname !== undefined) p.nickname = sanitizeNickname(msg.nickname);
+    if (msg?.color !== undefined && this.isColorFree(msg.color, p.id)) p.color = msg.color;
+  }
+
+  private handleSettings(client: Client, msg: ClientMessages["settings"]) {
+    if (!this.isHost(client) || this.state.phase !== "lobby" || !msg) return;
+    const s = this.state.settings;
+    if (msg.rounds !== undefined && (ROUND_OPTIONS as readonly number[]).includes(msg.rounds)) s.rounds = msg.rounds;
+    if (msg.randomGames !== undefined) s.randomGames = !!msg.randomGames;
+    if (msg.doubleLast !== undefined) s.doubleLast = !!msg.doubleLast;
+    if (Array.isArray(msg.minigames)) {
+      const valid = msg.minigames.filter((id) => getMinigameInfo(id));
+      s.minigames.clear();
+      s.minigames.push(...valid);
+    }
+  }
+
+  private handleAddBot(client: Client) {
+    if (!this.isHost(client) || this.state.phase !== "lobby") return;
+    if (this.state.players.size >= MAX_PLAYERS) return;
+    const p = new Player();
+    p.id = `bot-${Math.random().toString(36).slice(2, 8)}`;
+    const used = new Set([...this.state.players.values()].map((x) => x.nickname));
+    p.nickname = BOT_NAMES.find((n) => !used.has(n)) ?? "봇";
+    p.color = this.freeColor();
+    p.isBot = true;
+    p.ready = true;
+    p.joinOrder = this.joinCounter++;
+    this.state.players.set(p.id, p);
+    this.botRates.set(p.id, 4 + Math.random() * 4);
+    this.updateLock();
+  }
+
+  private handleRemoveBot(client: Client, msg: ClientMessages["removeBot"]) {
+    if (!this.isHost(client) || this.state.phase !== "lobby") return;
+    const p = this.state.players.get(msg?.id);
+    if (p?.isBot) {
+      this.state.players.delete(p.id);
+      this.botRates.delete(p.id);
+      this.updateLock();
+    }
+  }
+
+  private handleStart(client: Client) {
+    if (!this.isHost(client) || this.state.phase !== "lobby") return;
+    const players = this.orderedPlayers();
+    const notReady = players.filter((p) => !p.isHost && !p.ready && p.connected);
+    if (notReady.length > 0) {
+      client.send("error", { message: `아직 준비 안 된 사람: ${notReady.map((p) => p.nickname).join(", ")}` });
+      return;
+    }
+    const s = this.state.settings;
+    const chosen = s.randomGames ? MINIGAMES.map((m) => m.id) : [...s.minigames];
+    const pool = chosen.filter((id) => (getMinigameInfo(id)?.minPlayers ?? 99) <= players.length);
+    if (pool.length === 0) {
+      client.send("error", { message: "지금 인원으로 할 수 있는 미니게임이 없어요. 미니게임을 더 고르거나 봇을 추가하세요." });
+      return;
+    }
+
+    this.schedule = buildSchedule(pool, s.rounds);
+    this.lastSoloId = null;
+    for (const p of players) {
+      p.total = 0;
+      p.firsts = 0;
+      p.lastRound = 0;
+      p.roundPoints = 0;
+      p.rank = 0;
+    }
+    this.state.ranking.clear();
+    this.state.totalRounds = this.schedule.length;
+    this.state.round = 0;
+    this.lock();
+    console.log(`[room ${this.roomId}] 시작: ${this.schedule.join(", ")}`);
+    this.beginRound();
+  }
+
+  private handleBackToLobby(client: Client) {
+    if (!this.isHost(client) || this.state.phase !== "final") return;
+    for (const p of this.state.players.values()) {
+      p.ready = p.isBot;
+      p.rank = 0;
+      p.team = -1;
+      p.role = "";
+      p.value = 0;
+    }
+    // 끊긴 채 남아 있던 사람은 로비로 돌아갈 때 정리
+    for (const p of [...this.state.players.values()]) if (!p.connected && !p.isBot) this.state.players.delete(p.id);
+    this.state.ranking.clear();
+    this.state.round = 0;
+    this.state.gameId = "";
+    this.setPhase("lobby", 0);
+    this.updateLock();
+  }
+
+  // ---------------------------------------------------------------- 판 진행
+
+  private beginRound() {
+    this.state.round++;
+    const gameId = this.schedule[this.state.round - 1];
+    const info = getMinigameInfo(gameId)!;
+    const players = this.orderedPlayers();
+    const ids = players.map((p) => p.id);
+    const ranked = [...players].sort((a, b) => compareStandings(this.standing(a), this.standing(b)) || a.joinOrder - b.joinOrder).map((p) => p.id);
+
+    for (const p of players) {
+      p.team = -1;
+      p.role = "";
+      p.value = 0;
+      p.roundPoints = 0;
+    }
+
+    let teams: [string[], string[]] | undefined;
+    let solo: string | undefined;
+    let trio: string[] | undefined;
+    if (info.mode === "2v2") {
+      teams = assignTeams(ranked);
+      teams.forEach((team, i) => team.forEach((id) => (this.state.players.get(id)!.team = i)));
+    } else if (info.mode === "1v3") {
+      solo = pickSolo(ranked, this.lastSoloId);
+      trio = ids.filter((id) => id !== solo);
+      this.lastSoloId = solo;
+      this.state.players.get(solo)!.role = "solo";
+      trio.forEach((id) => (this.state.players.get(id)!.role = "trio"));
+    }
+
+    this.minigame = MINIGAME_FACTORIES[gameId]({ players: ids, teams, solo, trio, now: () => Date.now() });
+    this.state.gameId = gameId;
+    this.state.doubleRound = this.state.settings.doubleLast && this.state.round === this.state.totalRounds;
+    this.state.gameText = "";
+    this.state.gameGoal = 0;
+    this.setPhase("intro", PHASE_MS.intro);
+  }
+
+  private update(dt: number) {
+    const phase = this.state.phase as Phase;
+    const now = Date.now();
+
+    if (phase === "playing" && this.minigame) {
+      this.tickBots(dt);
+      this.minigame.tick(dt);
+      this.syncView();
+      if (now >= this.state.phaseEndsAt || this.minigame.isFinished()) this.endRound();
+      return;
+    }
+    if (this.state.phaseEndsAt === 0 || now < this.state.phaseEndsAt) return;
+
+    if (phase === "intro") {
+      this.setPhase("countdown", PHASE_MS.countdown);
+    } else if (phase === "countdown") {
+      this.minigame!.start();
+      this.syncView();
+      this.setPhase("playing", this.minigame!.durationMs);
+    } else if (phase === "roundResult") {
+      if (this.state.round < this.state.totalRounds) this.beginRound();
+      else this.finish();
+    }
+  }
+
+  private endRound() {
+    const mg = this.minigame!;
+    const points = pointsForRound(mg.result(), this.state.doubleRound);
+    const tops = new Set(roundTopIds(points));
+    for (const p of this.state.players.values()) {
+      const pts = points[p.id] ?? 0;
+      p.roundPoints = pts;
+      p.lastRound = pts;
+      p.total += pts;
+      if (tops.has(p.id)) p.firsts++;
+    }
+    this.syncView();
+    this.minigame = null;
+    console.log(`[room ${this.roomId}] ${this.state.round}판 결과`, points);
+    this.setPhase("roundResult", PHASE_MS.roundResult);
+  }
+
+  private finish() {
+    const ranked = rankStandings(this.orderedPlayers().map((p) => this.standing(p)));
+    for (const r of ranked) this.state.players.get(r.id)!.rank = r.rank;
+    this.state.ranking.clear();
+    this.state.ranking.push(...ranked.map((r) => r.id));
+    for (const p of this.state.players.values()) {
+      p.team = -1;
+      p.role = "";
+    }
+    this.setPhase("final", 0);
+    console.log(`[room ${this.roomId}] 최종`, ranked);
+  }
+
+  private handleTap(playerId: string) {
+    if (this.state.phase !== "playing" || !this.minigame) return;
+    // S5 연타 속도 제한: 초당 15회
+    const now = Date.now();
+    const times = (this.tapTimes.get(playerId) ?? []).filter((t) => now - t < 1000);
+    if (times.length >= TAP_LIMIT_PER_SEC) return;
+    times.push(now);
+    this.tapTimes.set(playerId, times);
+    this.minigame.onInput(playerId, { type: "tap" });
+  }
+
+  private tickBots(dt: number) {
+    for (const [id, rate] of this.botRates) {
+      if (Math.random() < (rate * dt) / 1000) this.handleTap(id);
+    }
+  }
+
+  private syncView() {
+    if (!this.minigame) return;
+    const v = this.minigame.view();
+    this.state.gameText = v.text;
+    this.state.gameGoal = v.goal;
+    for (const p of this.state.players.values()) p.value = v.values[p.id] ?? 0;
+  }
+
+  // ---------------------------------------------------------------- 도우미
+
+  private setPhase(phase: Phase, durationMs: number) {
+    this.state.phase = phase;
+    this.state.phaseEndsAt = durationMs > 0 ? Date.now() + durationMs : 0;
+  }
+
+  private dropPlayer(p: Player) {
+    if (this.state.phase === "lobby") {
+      this.state.players.delete(p.id);
+    } // 게임 중에는 점수와 자리를 남기고(끊김 표시) 그 판은 입력 없이 진행 = 자연히 꼴찌
+    if (this.state.hostId === p.id) this.passHost();
+    this.updateLock();
+    console.log(`[room ${this.roomId}] 나감: ${p.nickname}`);
+  }
+
+  private passHost() {
+    const next = this.orderedPlayers().find((x) => x.connected && !x.isBot);
+    this.setHost(next?.id ?? "");
+  }
+
+  private setHost(id: string) {
+    for (const p of this.state.players.values()) p.isHost = p.id === id;
+    this.state.hostId = id;
+    const host = this.state.players.get(id);
+    if (host) host.ready = false;
+  }
+
+  private isHost(client: Client) {
+    return this.state.hostId === client.sessionId;
+  }
+
+  private orderedPlayers(): Player[] {
+    return [...this.state.players.values()].sort((a, b) => a.joinOrder - b.joinOrder);
+  }
+
+  private standing(p: Player): Standing {
+    return { id: p.id, total: p.total, firsts: p.firsts, lastRound: p.lastRound, joinOrder: p.joinOrder };
+  }
+
+  private isColorFree(color: number, selfId?: string) {
+    if (!Number.isInteger(color) || color < 0 || color >= PLAYER_COLORS.length) return false;
+    return ![...this.state.players.values()].some((p) => p.id !== selfId && p.color === color);
+  }
+
+  private freeColor(wanted?: number): number {
+    if (wanted !== undefined && this.isColorFree(wanted)) return wanted;
+    for (let i = 0; i < PLAYER_COLORS.length; i++) if (this.isColorFree(i)) return i;
+    return 0;
+  }
+
+  private updateLock() {
+    if (this.state.phase !== "lobby") return;
+    if (this.state.players.size >= MAX_PLAYERS) this.lock();
+    else this.unlock();
+  }
+}
