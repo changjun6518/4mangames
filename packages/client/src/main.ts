@@ -4,6 +4,7 @@ import type { Room } from "colyseus.js";
 import { CODE_LENGTH, PLAYER_COLORS, getMinigameInfo, normalizeCode, sanitizeNickname } from "@party/shared";
 import { TouchControls } from "./controls.ts";
 import { sfx } from "./sfx.ts";
+import { redirectOutOfInAppBrowser } from "./inapp.ts";
 import {
   ServerClock,
   clearSession,
@@ -401,6 +402,8 @@ app.addEventListener("keydown", (e) => {
 // ------------------------------------------------------------------ 시작
 
 (async function boot() {
+  // 카톡 등 앱 안 브라우저면 크롬/사파리로 넘김
+  if (redirectOutOfInAppBrowser()) return;
   const saved = loadSession();
   if (saved && (!linkCode || saved.roomId === linkCode)) {
     reconnecting = "이전 방으로 돌아가는 중";
