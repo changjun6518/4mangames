@@ -3,8 +3,10 @@
 import type { Minigame, MinigameContext } from "./Minigame.ts";
 import { Lightning } from "./lightning.ts";
 import { CoinRain } from "./coin-rain.ts";
+import { ObstacleRace } from "./obstacle-race.ts";
 
 export const MINIGAME_FACTORIES: Record<string, (ctx: MinigameContext) => Minigame> = {
   lightning: (ctx) => new Lightning(ctx),
   "coin-rain": (ctx) => new CoinRain(ctx),
+  "obstacle-race": (ctx) => new ObstacleRace(ctx),
 };

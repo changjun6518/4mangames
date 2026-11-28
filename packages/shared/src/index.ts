@@ -57,11 +57,21 @@ export interface MinigameInfo {
 
 export const MINIGAMES: MinigameInfo[] = [
   {
+    id: "obstacle-race",
+    name: "추격 레이스",
+    mode: "ffa",
+    description: "뒤에서 거대한 롤러가 쫓아와요! 장애물을 피해 결승선까지 달리세요. 롤러에 깔리거나 떨어지면 탈락.",
+    howTo: "방향키/WASD 이동, 스페이스 점프 (폰: 왼쪽 끌기 + 점프 버튼)",
+    controls: "joystick+button",
+    minPlayers: 1,
+    valueUnit: "등",
+  },
+  {
     id: "lightning",
     name: "번개 반응",
     mode: "ffa",
     description: "하늘이 번쩍이면 가장 먼저 탭! 천둥만 치고 번개가 없을 때 누르면 그 라운드 실격. 3라운드.",
-    howTo: "화면 아무 데나 탭",
+    howTo: "스페이스바 또는 화면 탭",
     controls: "tap",
     minPlayers: 1,
     valueUnit: "점",
@@ -71,7 +81,7 @@ export const MINIGAMES: MinigameInfo[] = [
     name: "코인 소나기",
     mode: "ffa",
     description: "하늘에서 떨어지는 코인을 주우세요. 빨간 표시는 폭탄! 맞으면 2초 기절하고 코인 절반을 떨굽니다.",
-    howTo: "화면을 누른 채 끌어서 이동",
+    howTo: "방향키/WASD로 이동 (폰: 화면을 누른 채 끌기)",
     controls: "joystick",
     minPlayers: 1,
     valueUnit: "개",
@@ -131,3 +141,5 @@ export function sanitizeNickname(raw: unknown): string {
 export function normalizeCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, CODE_LENGTH);
 }
+
+export * from "./race.ts";

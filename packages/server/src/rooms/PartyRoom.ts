@@ -233,6 +233,7 @@ export class PartyRoom extends Room<PartyState> {
       p.value = 0;
       p.roundPoints = 0;
       p.x = 0;
+      p.y = 0;
       p.z = 0;
       p.rot = 0;
       p.stun = false;
@@ -241,6 +242,8 @@ export class PartyRoom extends Room<PartyState> {
     }
     this.state.items.clear();
     this.state.cue = "";
+    this.state.gameData = "";
+    this.state.gameT0 = 0;
 
     let teams: [string[], string[]] | undefined;
     let solo: string | undefined;

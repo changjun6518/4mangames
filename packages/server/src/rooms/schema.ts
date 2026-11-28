@@ -30,6 +30,8 @@ export class Player extends Schema {
 
   // 경기장 위치 (움직이는 미니게임)
   @type("float32") x = 0;
+  /** 높이 (점프, 낙하) */
+  @type("float32") y = 0;
   @type("float32") z = 0;
   /** 바라보는 방향 (라디안, +z 기준) */
   @type("float32") rot = 0;
@@ -78,6 +80,10 @@ export class PartyState extends Schema {
   @type("string") cue = "";
   /** cue가 바뀔 때마다 1 증가 (같은 cue가 반복돼도 클라가 효과를 다시 냄) */
   @type("uint16") cueSeq = 0;
+  /** 미니게임이 한 번만 보내는 큰 데이터 (예: 레이스 코스 JSON) */
+  @type("string") gameData = "";
+  /** 미니게임 시간 기준점 (서버 ms). 움직이는 장애물은 이 시각부터의 경과 시간으로 계산 */
+  @type("float64") gameT0 = 0;
 
   /** 최종 결과 순서 (player id) */
   @type(["string"]) ranking = new ArraySchema<string>();

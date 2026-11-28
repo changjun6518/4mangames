@@ -34,6 +34,12 @@ export class TouchControls {
     this.el.addEventListener("contextmenu", (e) => e.preventDefault());
     window.addEventListener("keydown", (e) => this.key(e, true));
     window.addEventListener("keyup", (e) => this.key(e, false));
+    // 창이 포커스를 잃으면 눌린 키 초기화 (키가 눌린 채 남는 문제 방지)
+    window.addEventListener("blur", () => {
+      this.keys.clear();
+      this.updateKeyVec();
+      this.flush(true);
+    });
     setInterval(() => this.flush(), SEND_EVERY_MS);
   }
 
@@ -44,9 +50,9 @@ export class TouchControls {
     this.pointerId = null;
     this.base.style.display = "none";
     this.vec = { x: 0, z: 0 };
-    this.keys.clear();
-    this.keyVec = { x: 0, z: 0 };
     this.lastSent = { x: 0, z: 0, at: 0 };
+    // 카운트다운 때부터 누르고 있던 방향키는 시작하자마자 반영
+    this.flush(true);
   }
 
   private down(e: PointerEvent) {
@@ -57,11 +63,13 @@ export class TouchControls {
       navigator.vibrate?.(8);
       return;
     }
-    if (this.pointerId !== null) {
-      // 두 번째 손가락 = 버튼
-      if (this.mode === "joystick+button") this.h.onAction();
+    // 점프 버튼 (오른쪽 아래), 또는 조이스틱을 잡은 채 두 번째 손가락
+    if (this.mode === "joystick+button" && ((e.target as HTMLElement).closest(".jump-btn") || this.pointerId !== null)) {
+      this.h.onAction();
+      navigator.vibrate?.(8);
       return;
     }
+    if (this.pointerId !== null) return;
     this.pointerId = e.pointerId;
     this.el.setPointerCapture(e.pointerId);
     this.origin = { x: e.clientX, y: e.clientY };
@@ -103,23 +111,32 @@ export class TouchControls {
   }
 
   private key(e: KeyboardEvent, down: boolean) {
-    if (this.mode === "none") return;
     if ((e.target as HTMLElement)?.tagName === "INPUT") return;
     const k = e.code;
+    const dirKey = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k);
+    // 방향키는 게임 밖에서도 눌림 상태를 기억 (카운트다운 중에 미리 누르기)
+    if (dirKey) {
+      if (down) this.keys.add(k);
+      else this.keys.delete(k);
+      this.updateKeyVec();
+    }
+    if (this.mode === "none") return;
     if (this.mode === "tap" && down && (k === "Space" || k === "Enter") && !e.repeat) {
       e.preventDefault();
       this.h.onTap();
       return;
     }
-    if (this.mode === "joystick+button" && down && k === "Space" && !e.repeat) {
+    if (this.mode === "joystick+button" && down && (k === "Space" || k === "KeyJ" || k === "KeyK") && !e.repeat) {
       e.preventDefault();
       this.h.onAction();
       return;
     }
-    if (!["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) return;
+    if (!dirKey) return;
     e.preventDefault();
-    if (down) this.keys.add(k);
-    else this.keys.delete(k);
+    this.flush(true);
+  }
+
+  private updateKeyVec() {
     let x = 0;
     let z = 0;
     if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
@@ -128,7 +145,6 @@ export class TouchControls {
     if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) z += 1;
     const l = Math.hypot(x, z) || 1;
     this.keyVec = { x: x / l, z: z / l };
-    this.flush(true);
   }
 
   private flush(force = false) {

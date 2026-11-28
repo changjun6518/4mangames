@@ -195,3 +195,25 @@ input[type="checkbox"] { width: 20px; height: 20px; }
   display: inline-block; width: 26px; height: 26px; border-radius: 50%; margin-right: 8px; vertical-align: -3px;
   background: radial-gradient(circle at 35% 35%, #fff3a0, #ffcc33 55%, #c99400); box-shadow: 0 0 0 2px #a87b00 inset;
 }
+.jump-btn {
+  display: none; position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom));
+  width: 96px; height: 96px; border-radius: 50%; background: rgba(255, 140, 66, 0.85); color: #fff;
+  font-weight: 900; font-size: 20px; align-items: center; justify-content: center; box-shadow: 0 6px 0 #c8642a;
+}
+#controls[data-mode="joystick+button"] .jump-btn { display: flex; }
+/* 키보드만 쓰는 PC에서는 점프 버튼 숨김 */
+@media (hover: hover) and (pointer: fine) { #controls .jump-btn { display: none !important; } }
+
+/* ---- 레이스 진행 막대 */
+.progress {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(70vw, 520px); height: 12px; background: rgba(20, 22, 45, 0.55); border-radius: 99px;
+}
+.prog-flag { position: absolute; right: -26px; top: -9px; font-size: 20px; }
+.prog-dot {
+  position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; transform: translate(-50%, -50%);
+  border: 2px solid #fff; transition: left 0.15s linear;
+}
+.prog-dot.mine { width: 22px; height: 22px; z-index: 2; }
+.prog-dot.out { opacity: 0.35; }
+.race .banner { top: 24%; }

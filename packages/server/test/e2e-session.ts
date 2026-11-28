@@ -44,6 +44,7 @@ async function main() {
   host.send("settings", { minigames: ["lightning", "coin-rain"] });
   await waitFor(host, (s) => s.settings.minigames.length === 2);
   host.send("settings", { rounds: 5, randomGames: true, doubleLast: true });
+  // 랜덤이면 전체 미니게임 (레이스 포함)
   for (const r of others) r.send("ready", { ready: true });
   await waitFor(host, (s) => [...s.players.values()].filter((p: any) => !p.isHost).every((p: any) => p.ready));
   host.send("start", {});

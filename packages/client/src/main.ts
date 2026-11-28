@@ -3,6 +3,7 @@ import "./style.css";
 import type { Room } from "colyseus.js";
 import { CODE_LENGTH, PLAYER_COLORS, getMinigameInfo, normalizeCode, sanitizeNickname } from "@party/shared";
 import { TouchControls } from "./controls.ts";
+import { sfx } from "./sfx.ts";
 import {
   ServerClock,
   clearSession,
@@ -39,6 +40,47 @@ const controls = new TouchControls({
   onAction: () => room?.send("action", {}),
 });
 let lastCueSeq = -1;
+// 디버그용: 콘솔에서 __party.state로 현재 상태 확인
+(window as unknown as { __party: object }).__party = {
+  get state() {
+    return state;
+  },
+  get me() {
+    return room?.sessionId;
+  },
+};
+scene.setTimeSource(() => (state?.gameT0 ? (clock.now() - state.gameT0) / 1000 : 0));
+
+// 효과음: 상태가 바뀐 순간을 잡아서 재생
+let prevMe: { y: number; stun: boolean; flag: string; value: number } | null = null;
+let prevPhase = "";
+let prevSecs = -1;
+let prevItemCount = 0;
+function playSounds(s: StateView, me: string, remainingMs: number) {
+  const p = s.players[me];
+  if (s.phase === "countdown") {
+    const n = Math.ceil(remainingMs / 1000);
+    if (n !== prevSecs && n > 0 && n <= 3) sfx.tick();
+    prevSecs = n;
+  }
+  if (s.phase === "playing" && prevPhase === "countdown") sfx.go();
+  if (p && prevMe && s.phase === "playing") {
+    if (p.y > 0.15 && prevMe.y <= 0.05 && p.y < 2) sfx.jump();
+    if (p.y > prevMe.y + 0.6) sfx.boing();
+    if (p.stun && !prevMe.stun) s.gameId === "coin-rain" ? sfx.boom() : sfx.bonk();
+    if (p.flag !== prevMe.flag) {
+      if (p.flag === "crushed") sfx.crush();
+      else if (p.flag === "fell") sfx.out();
+      else if (p.flag === "finish") sfx.finish();
+      else if (p.flag === "early") sfx.out();
+    }
+    if (s.gameId === "coin-rain" && p.value > prevMe.value) sfx.coin();
+  }
+  const items = Object.keys(s.items ?? {}).length;
+  prevItemCount = items;
+  prevPhase = s.phase;
+  prevMe = p ? { y: p.y, stun: p.stun, flag: p.flag, value: p.value } : null;
+}
 
 const NICK_KEY = "party.nickname";
 
@@ -109,6 +151,7 @@ function render() {
       value: p.value,
       rank: p.rank,
       x: p.x,
+      y: p.y,
       z: p.z,
       rot: p.rot,
       stun: p.stun,
@@ -117,8 +160,14 @@ function render() {
     })),
   );
   scene.setItems(s.items ?? {});
+  scene.setCourse(inGame && s.gameId === "obstacle-race" ? s.gameData : "");
+  playSounds(s, ctx.me, ctx.remainingMs);
   if (s.cueSeq !== lastCueSeq) {
-    if (lastCueSeq !== -1) scene.cue(s.cue);
+    if (lastCueSeq !== -1) {
+      scene.cue(s.cue);
+      if (s.cue === "flash") sfx.flash();
+      if (s.cue === "thunder") sfx.thunder();
+    }
     if (s.cue === "flash") navigator.vibrate?.(30);
     lastCueSeq = s.cueSeq;
   }

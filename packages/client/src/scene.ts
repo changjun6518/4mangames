@@ -1,7 +1,8 @@
 // three.js 장면: 고정 경기장 카메라, 원형 무대, 색만 다른 캐릭터 4명, 미니게임 물건과 연출.
 // 서버 상태를 그리기만 합니다. 위치는 서버 값으로 부드럽게 따라갑니다(보간).
 import * as THREE from "three";
-import { ARENA_RADIUS } from "@party/shared";
+import { ARENA_RADIUS, type Course } from "@party/shared";
+import { RaceView } from "./games/race-view.ts";
 
 export interface SceneActor {
   id: string;
@@ -13,6 +14,7 @@ export interface SceneActor {
   /** 최종 순위 (0 = 없음) */
   rank: number;
   x: number;
+  y: number;
   z: number;
   rot: number;
   stun: boolean;
@@ -40,6 +42,11 @@ interface ActorObj {
   hop: number;
   slot: number;
   fall: number;
+  /** 착지 찌그러짐 */
+  squash: number;
+  lastY: number;
+  vy: number;
+  feet: THREE.Mesh[];
   data: SceneActor;
 }
 
@@ -58,7 +65,7 @@ interface Effect {
 }
 
 const SLOT_X = [-2.4, -0.8, 0.8, 2.4];
-const BG_NORMAL = new THREE.Color("#1b1f3b");
+const BG_NORMAL = new THREE.Color("#8fd8ff");
 const BG_STORM = new THREE.Color("#0b0d1c");
 const BG_FLASH = new THREE.Color("#f4f6ff");
 
@@ -80,6 +87,12 @@ export class PartyScene {
   private bolt: THREE.Group;
   private clouds: THREE.Group;
   private hemi: THREE.HemisphereLight;
+  private stage = new THREE.Group();
+  private race: RaceView | null = null;
+  private raceKey = "";
+  /** 미니게임 경과 시간(초), 서버 시계 기준 */
+  private gameTime = 0;
+  private timeFn: () => number = () => 0;
 
   // 재사용 자원
   private coinGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.08, 20);
@@ -96,7 +109,7 @@ export class PartyScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.scene.background = BG_NORMAL.clone();
 
-    this.hemi = new THREE.HemisphereLight("#ffffff", "#3a3f6b", 1.6);
+    this.hemi = new THREE.HemisphereLight("#ffffff", "#8a7fb8", 1.5);
     this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight("#ffffff", 1.4);
     sun.position.set(3, 8, 4);
@@ -109,17 +122,18 @@ export class PartyScene {
       new THREE.MeshStandardMaterial({ color: "#f3e9d2", roughness: 0.9 }),
     );
     stage.position.y = -0.3;
-    this.scene.add(stage);
+    this.stage.add(stage);
     const inner = new THREE.Mesh(
       new THREE.RingGeometry(R * 0.45, R * 0.47, 48),
       new THREE.MeshBasicMaterial({ color: "#e6d8b8" }),
     );
     inner.rotation.x = -Math.PI / 2;
     inner.position.y = 0.005;
-    this.scene.add(inner);
+    this.stage.add(inner);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.05, 0.14, 8, 64), new THREE.MeshStandardMaterial({ color: "#ff8c42" }));
     rim.rotation.x = Math.PI / 2;
-    this.scene.add(rim);
+    this.stage.add(rim);
+    this.scene.add(this.stage);
 
     this.bolt = this.makeBolt();
     this.scene.add(this.bolt);
@@ -137,6 +151,31 @@ export class PartyScene {
     this.phase = phase;
     this.mode = mode;
     this.gameId = gameId;
+  }
+
+  /** 레이스 코스 (JSON 문자열). 빈 문자열이면 치움 */
+  setCourse(json: string) {
+    if (json === this.raceKey) return;
+    this.raceKey = json;
+    if (this.race) {
+      this.scene.remove(this.race.group);
+      this.race.dispose();
+      this.race = null;
+    }
+    if (json) {
+      this.race = new RaceView(JSON.parse(json) as Course);
+      this.scene.add(this.race.group);
+    }
+  }
+
+  /** 미니게임 경과 시간(초)을 매 프레임 물어볼 함수 */
+  setTimeSource(fn: () => number) {
+    this.timeFn = fn;
+  }
+
+  /** 화면 흔들기 (부딪힘 등) */
+  bump(amount: number) {
+    this.shake = Math.max(this.shake, amount);
   }
 
   /** 미니게임 신호에 맞춘 연출 */
@@ -205,15 +244,43 @@ export class PartyScene {
 
   private createActor(): ActorObj {
     const group = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.6 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.55, 4, 12), mat);
+    const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.45 });
+    // 통통한 젤리빈 몸통
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.44, 0.5, 6, 16), mat);
     body.position.y = 0.7;
     group.add(body);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: "#111" });
+    // 얼굴: 흰자 + 눈동자 + 볼터치 + 입
+    const white = new THREE.MeshBasicMaterial({ color: "#ffffff" });
+    const pupil = new THREE.MeshBasicMaterial({ color: "#1b1b2a" });
     for (const x of [-0.15, 0.15]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat);
-      eye.position.set(x, 0.25, 0.38);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), white);
+      eye.scale.set(1, 1.2, 0.5);
+      eye.position.set(x, 0.24, 0.4);
       body.add(eye);
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), pupil);
+      p.position.set(x, 0.23, 0.46);
+      body.add(p);
+      const cheek = new THREE.Mesh(
+        new THREE.CircleGeometry(0.06, 12),
+        new THREE.MeshBasicMaterial({ color: "#ff8fb0", transparent: true, opacity: 0.7 }),
+      );
+      cheek.position.set(x * 1.7, 0.08, 0.425);
+      cheek.rotation.y = x * 1.2;
+      body.add(cheek);
+    }
+    const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.018, 6, 12, Math.PI), pupil);
+    mouth.position.set(0, 0.07, 0.44);
+    mouth.rotation.z = Math.PI;
+    body.add(mouth);
+    // 발 두 개
+    const feet: THREE.Mesh[] = [];
+    const footMat = new THREE.MeshStandardMaterial({ color: "#2b2b3a" });
+    for (const x of [-0.17, 0.17]) {
+      const f = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), footMat);
+      f.scale.set(1, 0.6, 1.3);
+      f.position.set(x, 0.07, 0.05);
+      group.add(f);
+      feet.push(f);
     }
     // 바닥 그림자 동그라미 하나 (성능 예산)
     const shadow = new THREE.Mesh(
@@ -244,7 +311,22 @@ export class PartyScene {
     stars.visible = false;
     group.add(stars);
     this.scene.add(group);
-    return { group, body, mat, stars, meRing, lastValue: 0, hop: 0, slot: 0, fall: 0, data: null as unknown as SceneActor };
+    return {
+      group,
+      body,
+      mat,
+      stars,
+      meRing,
+      lastValue: 0,
+      hop: 0,
+      slot: 0,
+      fall: 0,
+      squash: 0,
+      lastY: 0,
+      vy: 0,
+      feet,
+      data: null as unknown as SceneActor,
+    };
   }
 
   private createItem(it: SceneItem): ItemObj {
@@ -336,6 +418,23 @@ export class PartyScene {
 
   private cameraTarget() {
     const portrait = window.innerWidth < window.innerHeight;
+    if (this.mode === "arena" && this.race) {
+      // 레이스: 살아 있는 사람들 평균을 따라가되, 롤러가 화면 아래쪽에 보이게
+      const wz = this.race.wallZ(this.gameTime);
+      // 내 캐릭터를 따라감. 탈락했거나 결승했으면 아직 달리는 사람들 평균
+      const out = (o: ActorObj) => ["crushed", "fell", "finish"].includes(o.data?.flag ?? "");
+      const me = [...this.actors.values()].find((o) => o.data?.isMe && !out(o));
+      const alive = [...this.actors.values()].filter((o) => !out(o));
+      const focus = me
+        ? me.group.position.z
+        : alive.length
+          ? alive.reduce((sum, o) => sum + o.group.position.z, 0) / alive.length
+          : this.race.course.finishZ;
+      const cz = Math.max(this.race.course.finishZ - 4, Math.min(wz - 3, Math.max(wz - 12, focus)));
+      return portrait
+        ? { pos: new THREE.Vector3(0, 15, cz + 11), look: new THREE.Vector3(0, 0, cz - 4) }
+        : { pos: new THREE.Vector3(0, 11, cz + 8.5), look: new THREE.Vector3(0, 0, cz - 3.5) };
+    }
     if (this.mode === "arena" && this.gameId === "lightning") {
       // 번개 반응: 하늘이 보이도록 낮은 카메라
       return portrait
@@ -376,6 +475,11 @@ export class PartyScene {
     this.camera.position.set(this.camPos.x + (Math.random() - 0.5) * sh, this.camPos.y + (Math.random() - 0.5) * sh, this.camPos.z);
     this.camera.lookAt(this.camLook);
 
+    // 레이스 코스
+    this.gameTime = this.timeFn();
+    if (this.race) this.race.update(this.gameTime);
+    this.stage.visible = !(this.race && this.mode === "arena");
+
     // 하늘: 번개 게임은 폭풍
     const storm = this.gameId === "lightning" && this.mode === "arena";
     this.clouds.visible = storm;
@@ -404,6 +508,7 @@ export class PartyScene {
       if (this.mode === "arena") {
         tx = a.x;
         tz = a.z;
+        ty = a.y;
       } else {
         tx = SLOT_X[obj.slot] ?? 0;
         tz = 0;
@@ -411,7 +516,24 @@ export class PartyScene {
       }
       obj.group.position.x += (tx - obj.group.position.x) * follow;
       obj.group.position.z += (tz - obj.group.position.z) * follow;
-      obj.group.position.y += (ty - obj.group.position.y) * Math.min(1, dt * 4);
+      const prevX = obj.group.position.x;
+      obj.group.position.y += (ty - obj.group.position.y) * (this.mode === "arena" ? follow : Math.min(1, dt * 4));
+      // 착지하면 납작, 위로 뜨면 길쭉
+      const vy = (obj.group.position.y - obj.lastY) / Math.max(dt, 1e-3);
+      obj.lastY = obj.group.position.y;
+      if (obj.vy < -2 && Math.abs(vy) < 0.5 && obj.group.position.y < 0.2) obj.squash = 0.35;
+      obj.vy = vy;
+      const stretch = Math.max(-0.25, Math.min(0.25, -vy * 0.04));
+      obj.squash = Math.max(0, obj.squash - dt * 3);
+      const sq = obj.squash * Math.cos(obj.squash * 9) + stretch;
+      const crushed = a.flag === "crushed";
+      obj.body.scale.set(crushed ? 1.6 : 1 + sq * 0.6, crushed ? 0.18 : 1 - sq, crushed ? 1.6 : 1 + sq * 0.6);
+      obj.group.visible = !(a.flag === "fell" && obj.group.position.y < -5.5);
+      // 달릴 때 발 동동
+      const moving = this.mode === "arena" && Math.abs(tx - prevX) + Math.abs(tz - obj.group.position.z) > 0.03;
+      const step = moving && obj.group.position.y < 0.1 ? Math.sin(t * 22) * 0.14 : 0;
+      obj.feet[0].position.z = 0.05 + step;
+      obj.feet[1].position.z = 0.05 - step;
 
       // 방향
       const wantRot = this.mode === "arena" ? a.rot : Math.sin(t * 0.8 + obj.slot) * 0.3;
@@ -424,7 +546,9 @@ export class PartyScene {
       const hopY = Math.sin(obj.hop * Math.PI) * 0.35;
       const cheer = (this.phase === "lobby" && a.ready) || a.flag === "best" ? Math.abs(Math.sin(t * 6 + obj.slot)) * 0.3 : 0;
       const idle = Math.sin(t * 2 + obj.slot) * 0.04;
-      obj.body.position.y = 0.7 + hopY + cheer + idle;
+      const cheer2 = a.flag === "finish" ? Math.abs(Math.sin(t * 7 + obj.slot)) * 0.4 : 0;
+      obj.body.position.y = (crushed ? 0.12 : 0.7) + hopY + cheer + cheer2 + idle;
+      obj.feet.forEach((f) => (f.visible = !crushed));
 
       obj.stars.visible = a.stun;
       if (a.stun) obj.stars.rotation.y += dt * 6;
