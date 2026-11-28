@@ -262,6 +262,7 @@ function myRole(s: StateView, me: string) {
 
 export function playingScreen(s: StateView, ctx: ViewCtx) {
   if (s.gameId === "sumo") return sumoHud(s, ctx);
+  if (s.gameId === "crown") return crownHud(s, ctx);
   if (s.gameId === "obstacle-race") return raceHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
 }
@@ -276,6 +277,35 @@ function scoreChips(s: StateView, me: string, unit: string) {
         )}<b>${p.value}${unit}</b></div>`,
     )
     .join("");
+}
+
+function crownHud(s: StateView, ctx: ViewCtx) {
+  const goal = Number(s.gameText) || 20;
+  const players = orderedPlayers(s).sort((a, b) => b.value - a.value);
+  const holder = players.find((p) => p.role === "crown");
+  const me = s.players[ctx.me];
+  const rows = players
+    .map(
+      (p) => `<div class="crown-row ${p.id === ctx.me ? "mine" : ""}">
+        <span class="who"><span class="dot" style="background:${colorHex(p)}"></span>${p.role === "crown" ? "👑 " : ""}${esc(p.nickname)}</span>
+        <div class="bar"><div style="width:${Math.min(100, (p.value / goal) * 100)}%;background:${colorHex(p)}"></div></div>
+        <b>${p.value}</b>
+      </div>`,
+    )
+    .join("");
+  let banner = "";
+  if (me?.role === "crown") banner = '<div class="banner good">왕관 획득! 버텨!</div>';
+  else if (me?.stun) banner = '<div class="banner bad">쿵!</div>';
+  else if (holder) banner = `<div class="banner neutral">${esc(holder.nickname)} 들이받아!</div>`;
+  else banner = '<div class="banner neutral">왕관을 주워!</div>';
+  return `
+  <div class="game-hud crown">
+    <div class="hud-top">
+      <div class="timer">${secs(ctx.remainingMs)}</div>
+      <div class="crown-board"><div class="goal">${goal}초 먼저 채우면 승리</div>${rows}</div>
+    </div>
+    ${banner}
+  </div>`;
 }
 
 function sumoHud(s: StateView, ctx: ViewCtx) {

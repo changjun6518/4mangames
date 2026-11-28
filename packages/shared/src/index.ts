@@ -67,6 +67,16 @@ export const MINIGAMES: MinigameInfo[] = [
     valueUnit: "등",
   },
   {
+    id: "crown",
+    name: "왕관 쟁탈전",
+    mode: "ffa",
+    description: "왕관을 쓰고 있는 시간이 점수! 돌진으로 들이받으면 왕관이 튕겨 나가요. 왕관을 쓰면 조금 느려지지만, 정면 방어로 되받아칠 수 있습니다. 먼저 20초를 채우면 승리.",
+    howTo: "방향키/WASD 이동, J(또는 스페이스) 돌진, K(또는 Shift) 방어 (폰: 끌기 + 돌진/방어 버튼)",
+    controls: "joystick+2",
+    minPlayers: 2,
+    valueUnit: "초",
+  },
+  {
     id: "sumo",
     name: "밀어내기 아레나",
     mode: "ffa",

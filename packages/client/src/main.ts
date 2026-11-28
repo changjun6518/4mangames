@@ -158,13 +158,14 @@ function render() {
       rot: p.rot,
       stun: p.stun,
       flag: p.flag,
+      role: p.role,
       isMe: p.id === ctx.me,
     })),
   );
   scene.setItems(s.items ?? {});
   scene.setCourse(inGame && s.gameId === "obstacle-race" ? s.gameData : "");
   scene.setSumo(inGame && s.gameId === "sumo");
-  controls.setCooldown("a", s.gameId === "sumo" && (s.players[ctx.me]?.react ?? 0) > 0);
+  controls.setCooldown("a", (s.gameId === "sumo" || s.gameId === "crown") && (s.players[ctx.me]?.react ?? 0) > 0);
   playSounds(s, ctx.me, ctx.remainingMs);
   if (s.cueSeq !== lastCueSeq) {
     if (lastCueSeq !== -1) {
@@ -172,7 +173,8 @@ function render() {
       const [kind, ex, ez] = s.cue.split(":");
       if (ex !== undefined) {
         scene.impact(kind, Number(ex), Number(ez));
-        if (kind === "parry") sfx.parry();
+        if (kind === "grab") sfx.coin();
+        else if (kind === "parry") sfx.parry();
         else if (kind === "block") sfx.shield();
         else sfx.bonk();
       }

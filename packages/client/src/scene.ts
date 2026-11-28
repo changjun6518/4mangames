@@ -20,6 +20,8 @@ export interface SceneActor {
   rot: number;
   stun: boolean;
   flag: string;
+  /** "crown" = 왕관을 쓰고 있음 */
+  role: string;
   isMe: boolean;
 }
 
@@ -49,6 +51,7 @@ interface ActorObj {
   vy: number;
   feet: THREE.Mesh[];
   shield: THREE.Mesh;
+  crown: THREE.Group;
   data: SceneActor;
 }
 
@@ -315,6 +318,11 @@ export class PartyScene {
     shield.visible = false;
     body.add(shield);
     shield.position.set(0, 0, 0.05);
+    // 머리 위 왕관
+    const crown = this.makeCrown();
+    crown.position.y = 1.55;
+    crown.visible = false;
+    group.add(crown);
     const feet: THREE.Mesh[] = [];
     const footMat = new THREE.MeshStandardMaterial({ color: "#2b2b3a" });
     for (const x of [-0.17, 0.17]) {
@@ -368,13 +376,45 @@ export class PartyScene {
       vy: 0,
       feet,
       shield,
+      crown,
       data: null as unknown as SceneActor,
     };
   }
 
+  private makeCrown() {
+    const g = new THREE.Group();
+    const gold = new THREE.MeshStandardMaterial({ color: "#ffcc22", metalness: 0.7, roughness: 0.25, emissive: "#664400" });
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.22, 16, 1, true), gold);
+    band.material.side = THREE.DoubleSide;
+    g.add(band);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 6), gold);
+      spike.position.set(Math.sin(a) * 0.32, 0.2, Math.cos(a) * 0.32);
+      g.add(spike);
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: i % 2 ? "#ff3b6b" : "#3bc8ff" }));
+      gem.position.set(Math.sin(a) * 0.35, 0.0, Math.cos(a) * 0.35);
+      g.add(gem);
+    }
+    return g;
+  }
+
   private createItem(it: SceneItem): ItemObj {
     let mesh: THREE.Object3D;
-    if (it.kind === "bomb") {
+    if (it.kind === "crown") {
+      const g = new THREE.Group();
+      const c = this.makeCrown();
+      c.scale.setScalar(1.5);
+      g.add(c);
+      // 빛나는 기둥 (어디 떨어졌는지 잘 보이게)
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35, 0.35, 6, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: "#ffe14d", transparent: true, opacity: 0.25, side: THREE.DoubleSide }),
+      );
+      beam.position.y = 3;
+      g.add(beam);
+      mesh = g;
+    } else if (it.kind === "bomb") {
       const g = new THREE.Group();
       g.add(new THREE.Mesh(this.bombGeo, this.bombMat));
       const fuse = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), this.fuseMat);
@@ -594,6 +634,11 @@ export class PartyScene {
       obj.feet.forEach((f) => (f.visible = !crushed));
       // 방어: 방패 + 웅크림, 돌진: 앞으로 기울임
       obj.shield.visible = a.flag === "block";
+      obj.crown.visible = a.role === "crown";
+      if (obj.crown.visible) {
+        obj.crown.position.y = obj.body.position.y + 0.85;
+        obj.crown.rotation.y += dt * 1.5;
+      }
       if (a.flag === "block") obj.shield.scale.setScalar(1 + Math.sin(t * 20) * 0.04);
       const lean = a.flag === "dash" ? 0.5 : 0;
       obj.body.rotation.x += (lean - obj.body.rotation.x) * Math.min(1, dt * 18);
@@ -611,11 +656,15 @@ export class PartyScene {
     // 물건
     for (const it of this.items.values()) {
       it.mesh.position.lerp(it.target, follow);
-      it.mesh.rotation.y += dt * (it.data.kind === "bomb" ? 1 : 4);
+      it.mesh.rotation.y += dt * (it.data.kind === "bomb" ? 1 : it.data.kind === "crown" ? 2 : 4);
+      if (it.data.kind === "crown") {
+        it.mesh.visible = it.target.y > -5;
+        if (it.target.y < -5) it.mesh.position.copy(it.target);
+      }
       // 떨어지는 중이면 바닥 표시가 커지며 진해짐
       const h = it.mesh.position.y;
       const k = Math.max(0, Math.min(1, 1 - h / 9));
-      it.marker.visible = h > 0.4;
+      it.marker.visible = h > 0.4 && it.data.kind !== "crown";
       it.marker.position.set(it.mesh.position.x, 0.03, it.mesh.position.z);
       it.marker.scale.setScalar((it.data.kind === "bomb" ? 4 : 1.2) * (0.5 + k * 0.6));
       (it.marker.material as THREE.MeshBasicMaterial).opacity = 0.25 + k * 0.6;

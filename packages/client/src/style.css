@@ -231,3 +231,12 @@ input[type="checkbox"] { width: 20px; height: 20px; }
 .prog-dot.mine { width: 22px; height: 22px; z-index: 2; }
 .prog-dot.out { opacity: 0.35; }
 .race .banner { top: 24%; }
+
+/* ---- 왕관 쟁탈전 점수판 */
+.crown-board { background: rgba(20, 22, 45, 0.6); border-radius: 12px; padding: 6px 10px; min-width: 240px; }
+.crown-board .goal { font-size: 12px; opacity: 0.8; margin-bottom: 2px; }
+.crown-row { display: grid; grid-template-columns: 110px 1fr 26px; gap: 6px; align-items: center; font-size: 14px; font-weight: 700; margin: 3px 0; }
+.crown-row.mine .who { text-decoration: underline; }
+.crown-row .bar { height: 10px; background: rgba(255,255,255,0.2); }
+.banner.neutral { background: rgba(20, 22, 45, 0.7); }
+.crown .banner { top: auto; bottom: 22%; font-size: 18px; }

@@ -2,9 +2,11 @@
 // (shared의 MINIGAMES 목록에도 이름/모드/설명을 추가)
 import type { Minigame, MinigameContext } from "./Minigame.ts";
 import { Sumo } from "./sumo.ts";
+import { CrownGrab } from "./crown.ts";
 import { ObstacleRace } from "./obstacle-race.ts";
 
 export const MINIGAME_FACTORIES: Record<string, (ctx: MinigameContext) => Minigame> = {
   sumo: (ctx) => new Sumo(ctx),
+  crown: (ctx) => new CrownGrab(ctx),
   "obstacle-race": (ctx) => new ObstacleRace(ctx),
 };
