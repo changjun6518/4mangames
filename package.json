@@ -1,7 +1,11 @@
 {
   "name": "party",
   "private": true,
-  "workspaces": ["packages/shared", "packages/server", "packages/client"],
+  "workspaces": [
+    "packages/shared",
+    "packages/server",
+    "packages/client"
+  ],
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green \"npm:dev -w @party/server\" \"npm:dev -w @party/client\"",
     "build": "npm run build -w @party/client",
@@ -13,5 +17,8 @@
   "devDependencies": {
     "concurrently": "^9.1.0",
     "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

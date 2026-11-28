@@ -1,0 +1,13 @@
+# Render 무료 웹 서비스 설정 (Blueprint).
+# 서버 하나가 빌드된 클라이언트 정적 파일과 WebSocket(Colyseus)을 같이 서빙합니다.
+services:
+  - type: web
+    name: party-game
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start -w @party/server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
