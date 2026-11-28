@@ -139,9 +139,9 @@ input[type="checkbox"] { width: 20px; height: 20px; }
 }
 
 /* ---- 조작 레이어 */
+/* 게임 중(tap/joystick)일 때만 화면을 덮음. 그 외에는 아예 없음 */
 #controls { position: fixed; inset: 0; z-index: 5; touch-action: none; display: none; }
-#controls:not([data-mode="none"]):not([data-mode=""]) { display: block; }
-#controls[data-mode="none"] { display: none; }
+#controls[data-mode="tap"], #controls[data-mode="joystick"], #controls[data-mode="joystick+button"] { display: block; }
 .stick-base {
   position: absolute; width: 120px; height: 120px; margin: 0; border-radius: 50%;
   transform: translate(-50%, -50%); background: rgba(255,255,255,0.18); border: 2px solid rgba(255,255,255,0.5);
