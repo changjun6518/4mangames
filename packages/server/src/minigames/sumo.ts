@@ -59,6 +59,8 @@ interface Fighter {
   /** 밀려나기 직전에 마지막으로 민 사람 (점수 표시용) */
   lastHitBy: string;
   kos: number;
+  /** 직전 틱에 돌진 중이었는지 (돌진이 끝나는 순간 감속) */
+  wasDashing: boolean;
 }
 
 export class Sumo extends Minigame {
@@ -98,6 +100,7 @@ export class Sumo extends Minigame {
         outAt: 0,
         lastHitBy: "",
         kos: 0,
+        wasDashing: false,
       };
     });
     this.sync();
@@ -160,6 +163,16 @@ export class Sumo extends Minigame {
         continue;
       }
 
+      if (!dashing && f.wasDashing && !stunned) {
+        // 돌진이 끝나면 걷는 속도로 확 줄임 (안 그러면 그대로 미끄러져 떨어짐)
+        const sp = Math.hypot(f.vx, f.vz);
+        if (sp > WALK_SPEED * 0.6) {
+          const k = (WALK_SPEED * 0.6) / sp;
+          f.vx *= k;
+          f.vz *= k;
+        }
+      }
+      f.wasDashing = dashing;
       if (dashing) {
         // 돌진 중엔 방향 고정
       } else if (stunned) {
