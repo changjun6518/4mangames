@@ -39,9 +39,9 @@ async function main() {
     console.log("5번째 입장 거절 OK:", e.message);
   }
 
-  host.send("settings", { randomGames: false, minigames: ["lightning"] });
+  host.send("settings", { randomGames: false, minigames: ["coin-rain"] });
   await waitFor(host, (s) => s.settings.minigames.length === 1);
-  host.send("settings", { minigames: ["lightning", "coin-rain"] });
+  host.send("settings", { minigames: ["coin-rain", "obstacle-race"] });
   await waitFor(host, (s) => s.settings.minigames.length === 2);
   host.send("settings", { rounds: 5, randomGames: true, doubleLast: true });
   // 랜덤이면 전체 미니게임 (레이스 포함)

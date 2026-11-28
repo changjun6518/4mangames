@@ -261,7 +261,6 @@ function myRole(s: StateView, me: string) {
 }
 
 export function playingScreen(s: StateView, ctx: ViewCtx) {
-  if (s.gameId === "lightning") return lightningHud(s, ctx);
   if (s.gameId === "coin-rain") return coinRainHud(s, ctx);
   if (s.gameId === "obstacle-race") return raceHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
@@ -340,45 +339,6 @@ function raceHud(s: StateView, ctx: ViewCtx) {
     </div>
     <div class="progress"><div class="prog-flag">🏁</div>${marks}</div>
     ${banner}
-  </div>`;
-}
-
-const LIGHTNING_TEXT: Record<string, string> = {
-  ready: "준비…",
-  wait: "기다려…",
-  thunder: "우르릉…",
-  flash: "지금!",
-  result: "",
-};
-
-function lightningHud(s: StateView, ctx: ViewCtx) {
-  const me = s.players[ctx.me];
-  const rows = orderedPlayers(s)
-    .map((p) => {
-      let st = "";
-      if (p.flag === "early") st = '<span class="bad">실격</span>';
-      else if (p.flag === "tapped" || p.flag === "best") st = `<span class="${p.flag === "best" ? "good" : ""}">${p.react}ms</span>`;
-      else if (p.flag === "slow") st = '<span class="dim">놓침</span>';
-      return `<div class="chip ${p.id === ctx.me ? "mine" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(p.nickname)} ${st}<b>${p.value}점</b></div>`;
-    })
-    .join("");
-  let big = LIGHTNING_TEXT[s.cue] ?? "";
-  if (s.cue === "result") {
-    const best = orderedPlayers(s).find((p) => p.flag === "best");
-    big = best ? `${esc(best.nickname)} ${best.react}ms!` : "아무도 못 눌렀어요";
-  }
-  let mine = "";
-  if (me?.flag === "early") mine = '<div class="banner bad">너무 빨랐어요! 이번 라운드 실격</div>';
-  else if (me && (me.flag === "tapped" || me.flag === "best") && s.cue === "flash") mine = `<div class="banner good">${me.react}ms</div>`;
-  return `
-  <div class="game-hud lightning cue-${s.cue}">
-    <div class="hud-top">
-      <div class="round-text">${esc(s.gameText)}</div>
-      <div class="chips">${rows}</div>
-    </div>
-    <div class="cue-text">${big}</div>
-    ${mine}
-    <div class="tap-hint">화면 아무 데나 탭</div>
   </div>`;
 }
 

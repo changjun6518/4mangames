@@ -435,12 +435,6 @@ export class PartyScene {
         ? { pos: new THREE.Vector3(0, 15, cz + 11), look: new THREE.Vector3(0, 0, cz - 4) }
         : { pos: new THREE.Vector3(0, 11, cz + 8.5), look: new THREE.Vector3(0, 0, cz - 3.5) };
     }
-    if (this.mode === "arena" && this.gameId === "lightning") {
-      // 번개 반응: 하늘이 보이도록 낮은 카메라
-      return portrait
-        ? { pos: new THREE.Vector3(0, 4.5, 15), look: new THREE.Vector3(0, 3.8, 0) }
-        : { pos: new THREE.Vector3(0, 3, 11.5), look: new THREE.Vector3(0, 2.4, 0) };
-    }
     if (this.mode === "arena") {
       // 경기장 전체가 보이는 비스듬한 고정 카메라
       return portrait
@@ -481,7 +475,7 @@ export class PartyScene {
     this.stage.visible = !(this.race && this.mode === "arena");
 
     // 하늘: 번개 게임은 폭풍
-    const storm = this.gameId === "lightning" && this.mode === "arena";
+    const storm = false;
     this.clouds.visible = storm;
     const bg = this.scene.background as THREE.Color;
     if (this.flash > 0) {

@@ -67,16 +67,6 @@ export const MINIGAMES: MinigameInfo[] = [
     valueUnit: "등",
   },
   {
-    id: "lightning",
-    name: "번개 반응",
-    mode: "ffa",
-    description: "하늘이 번쩍이면 가장 먼저 탭! 천둥만 치고 번개가 없을 때 누르면 그 라운드 실격. 3라운드.",
-    howTo: "스페이스바 또는 화면 탭",
-    controls: "tap",
-    minPlayers: 1,
-    valueUnit: "점",
-  },
-  {
     id: "coin-rain",
     name: "코인 소나기",
     mode: "ffa",
