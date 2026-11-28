@@ -41,7 +41,7 @@ async function main() {
 
   host.send("settings", { randomGames: false, minigames: ["sumo"] });
   await waitFor(host, (s) => s.settings.minigames.length === 1);
-  host.send("settings", { minigames: ["sumo", "obstacle-race"] });
+  host.send("settings", { minigames: ["sumo", "dodge"] });
   await waitFor(host, (s) => s.settings.minigames.length === 2);
   host.send("settings", { rounds: 5, randomGames: true, doubleLast: true });
   // 랜덤이면 전체 미니게임 (레이스 포함)

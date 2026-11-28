@@ -263,7 +263,7 @@ function myRole(s: StateView, me: string) {
 export function playingScreen(s: StateView, ctx: ViewCtx) {
   if (s.gameId === "sumo") return sumoHud(s, ctx);
   if (s.gameId === "crown") return crownHud(s, ctx);
-  if (s.gameId === "obstacle-race") return raceHud(s, ctx);
+  if (s.gameId === "dodge") return dodgeHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
 }
 
@@ -331,53 +331,25 @@ function sumoHud(s: StateView, ctx: ViewCtx) {
   </div>`;
 }
 
-let courseCache: { key: string; finishZ: number } = { key: "", finishZ: -80 };
-
-function raceHud(s: StateView, ctx: ViewCtx) {
-  if (courseCache.key !== s.gameData && s.gameData) {
-    courseCache = { key: s.gameData, finishZ: JSON.parse(s.gameData).finishZ };
-  }
-  const finishZ = courseCache.finishZ;
-  const players = orderedPlayers(s);
+function dodgeHud(s: StateView, ctx: ViewCtx) {
   const me = s.players[ctx.me];
-  const status = (p: PlayerView) =>
-    p.flag === "finish"
-      ? `<span class="good">${p.value}등 골인</span>`
-      : p.flag === "crushed"
-        ? '<span class="bad">깔림</span>'
-        : p.flag === "fell"
-          ? '<span class="bad">추락</span>'
-          : "";
-  const chips = players
+  const chips = orderedPlayers(s)
     .map(
       (p) =>
-        `<div class="chip ${p.id === ctx.me ? "mine" : ""} ${p.flag === "crushed" || p.flag === "fell" ? "stunned" : ""}"><span class="dot" style="background:${colorHex(
-          p,
-        )}"></span>${esc(p.nickname)} ${status(p)}</div>`,
-    )
-    .join("");
-  // 진행 막대: 출발(0) → 결승(finishZ)
-  const pct = (z: number) => Math.max(0, Math.min(100, (z / finishZ) * 100));
-  const marks = players
-    .map(
-      (p) =>
-        `<div class="prog-dot ${p.id === ctx.me ? "mine" : ""} ${p.flag === "crushed" || p.flag === "fell" ? "out" : ""}" style="left:${pct(
-          p.z,
-        )}%;background:${colorHex(p)}"></div>`,
+        `<div class="chip ${p.id === ctx.me ? "mine" : ""} ${p.flag === "fell" ? "stunned" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(
+          p.nickname,
+        )}${p.flag === "fell" ? ` <span class="bad">탈락 ${p.value}초</span>` : ""}</div>`,
     )
     .join("");
   let banner = "";
-  if (me?.flag === "crushed") banner = '<div class="banner bad">롤러에 깔렸어요! 관전 중</div>';
-  else if (me?.flag === "fell") banner = '<div class="banner bad">떨어졌어요! 관전 중</div>';
-  else if (me?.flag === "finish") banner = `<div class="banner good">골인! ${me.value}등</div>`;
+  if (me?.flag === "fell") banner = `<div class="banner bad">떨어졌어요! ${me.value}초 버팀</div>`;
   else if (me?.stun) banner = '<div class="banner bad">쾅!</div>';
   return `
-  <div class="game-hud race">
+  <div class="game-hud dodge">
     <div class="hud-top">
       <div class="timer">${secs(ctx.remainingMs)}</div>
       <div class="chips">${chips}</div>
     </div>
-    <div class="progress"><div class="prog-flag">🏁</div>${marks}</div>
     ${banner}
   </div>`;
 }
@@ -388,7 +360,7 @@ export function roundResultScreen(s: StateView, ctx: ViewCtx) {
   const rows = players
     .map(
       (p) =>
-        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "obstacle-race" ? (p.value ? `${p.value}등 골인` : p.flag === "crushed" ? "깔림" : p.flag === "fell" ? "추락" : "-") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "dodge" ? (p.flag === "fell" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
     )
     .join("");
   const last = s.round >= s.totalRounds;

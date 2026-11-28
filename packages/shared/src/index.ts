@@ -4,7 +4,8 @@
 export const ROOM_NAME = "party";
 export const MAX_PLAYERS = 4;
 export const ROUND_OPTIONS = [5, 10, 15] as const;
-export const RECONNECT_SECONDS = 30;
+/** 연결이 끊겨도 자리를 지켜 주는 시간(초). 카톡으로 링크 공유하고 돌아오는 정도는 버팀 */
+export const RECONNECT_SECONDS = 120;
 
 /** 방 코드에 쓰는 글자 (헷갈리는 I, O 제외) */
 export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -57,14 +58,14 @@ export interface MinigameInfo {
 
 export const MINIGAMES: MinigameInfo[] = [
   {
-    id: "obstacle-race",
-    name: "추격 레이스",
+    id: "dodge",
+    name: "굴러온다!",
     mode: "ffa",
-    description: "뒤에서 거대한 롤러가 쫓아와요! 장애물을 피해 결승선까지 달리세요. 롤러에 깔리거나 떨어지면 탈락.",
+    description: "앞쪽 하늘에서 바위, 통나무, 구멍 뚫린 벽이 떨어져 굴러와요! 바위는 옆으로 피하고, 통나무는 점프로 넘고, 벽은 틈으로 빠져나가세요. 맞으면 뒤로 튕겨 나가고, 바닥 밖으로 떨어지면 탈락.",
     howTo: "방향키/WASD 이동, 스페이스 점프 (폰: 왼쪽 끌기 + 점프 버튼)",
     controls: "joystick+button",
     minPlayers: 1,
-    valueUnit: "등",
+    valueUnit: "초",
   },
   {
     id: "crown",
@@ -142,5 +143,5 @@ export function normalizeCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, CODE_LENGTH);
 }
 
-export * from "./race.ts";
+export * from "./dodge.ts";
 export * from "./sumo.ts";

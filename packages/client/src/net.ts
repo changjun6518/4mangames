@@ -41,7 +41,14 @@ export function reconnect(token: string) {
   return client.reconnect(token);
 }
 
-/** 끊겼을 때 30초 동안 2초마다 재접속 시도 */
+let wake: (() => void) | null = null;
+
+/** 기다리는 중인 재접속 시도를 바로 실행 (화면으로 돌아왔을 때) */
+export function wakeReconnect() {
+  wake?.();
+}
+
+/** 끊겼을 때 자리 유지 시간 동안 1.5초마다 재접속 시도 */
 export async function reconnectLoop(token: string, onTry?: (left: number) => void): Promise<Room | null> {
   const until = Date.now() + RECONNECT_SECONDS * 1000;
   while (Date.now() < until) {
@@ -49,10 +56,28 @@ export async function reconnectLoop(token: string, onTry?: (left: number) => voi
     try {
       return await client.reconnect(token);
     } catch {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise<void>((r) => {
+        wake = r;
+        setTimeout(r, 1500);
+      });
+      wake = null;
     }
   }
   return null;
+}
+
+/** 소켓이 실제로 열려 있는지 */
+export function isSocketOpen(room: Room) {
+  return (room.connection as unknown as { isOpen?: boolean }).isOpen !== false;
+}
+
+/** 죽은 연결을 끊어서 재접속 흐름을 타게 함 */
+export function dropConnection(room: Room) {
+  try {
+    room.connection.close();
+  } catch {
+    /* 이미 닫힘 */
+  }
 }
 
 export function send<K extends keyof ClientMessages>(room: Room, type: K, msg: ClientMessages[K]) {
@@ -62,12 +87,15 @@ export function send<K extends keyof ClientMessages>(room: Room, type: K, msg: C
 /** 서버 시계 - 내 시계 (ms). ping 몇 번으로 왕복이 가장 짧은 값 사용 */
 export class ServerClock {
   offset = 0;
+  /** 마지막으로 pong을 받은 시각 (연결 살아 있는지 확인용) */
+  lastPong = 0;
   private best = Infinity;
 
   attach(room: Room) {
     this.best = Infinity;
     room.onMessage("pong", (msg: { t: number; server: number }) => {
       const now = Date.now();
+      this.lastPong = now;
       const rtt = now - msg.t;
       if (rtt < this.best) {
         this.best = rtt;

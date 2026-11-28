@@ -1,8 +1,8 @@
 // three.js 장면: 고정 경기장 카메라, 원형 무대, 색만 다른 캐릭터 4명, 미니게임 물건과 연출.
 // 서버 상태를 그리기만 합니다. 위치는 서버 값으로 부드럽게 따라갑니다(보간).
 import * as THREE from "three";
-import { ARENA_RADIUS, type Course } from "@party/shared";
-import { RaceView } from "./games/race-view.ts";
+import { ARENA_RADIUS, DODGE, parseDodgeKind } from "@party/shared";
+import { makeDodgeField } from "./games/dodge-view.ts";
 import { SumoView } from "./games/sumo-view.ts";
 
 export interface SceneActor {
@@ -70,6 +70,69 @@ interface Effect {
 }
 
 const SLOT_X = [-2.4, -0.8, 0.8, 2.4];
+const DODGE_KINDS = /^(boulder|log|wall)/;
+
+/** 굴러오는 장애물 모양 (첫 자식이 구르는 부분) */
+function makeDodgeObstacle(kind: string): THREE.Group {
+  const { type, param } = parseDodgeKind(kind);
+  const g = new THREE.Group();
+  if (type === "boulder") {
+    const ball = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(DODGE.boulderR, 1),
+      new THREE.MeshStandardMaterial({ color: "#ff5a8a", roughness: 0.4, flatShading: true }),
+    );
+    ball.add(core);
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(DODGE.boulderR * 0.98, 0.09, 8, 24),
+      new THREE.MeshStandardMaterial({ color: "#ffffff" }),
+    );
+    band.rotation.y = Math.PI / 2;
+    ball.add(band);
+    g.add(ball);
+  } else if (type === "log") {
+    const roll = new THREE.Group();
+    const log = new THREE.Mesh(
+      new THREE.CylinderGeometry(DODGE.logR, DODGE.logR, param, 16),
+      new THREE.MeshStandardMaterial({ color: "#ffb020", roughness: 0.5 }),
+    );
+    log.rotation.z = Math.PI / 2;
+    roll.add(log);
+    for (const s of [-1, 1]) {
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(DODGE.logR + 0.06, DODGE.logR + 0.06, 0.18, 16),
+        new THREE.MeshStandardMaterial({ color: "#7a5cff" }),
+      );
+      cap.rotation.z = Math.PI / 2;
+      cap.position.x = (s * param) / 2;
+      roll.add(cap);
+    }
+    g.add(roll);
+  } else {
+    // 벽: 틈(param 위치)을 빼고 양쪽 두 덩어리
+    const walls = new THREE.Group();
+    const hw = DODGE.width / 2;
+    const gap0 = param - DODGE.gapW / 2;
+    const gap1 = param + DODGE.gapW / 2;
+    const mat = new THREE.MeshStandardMaterial({ color: "#22c3a6", roughness: 0.5 });
+    const capMat = new THREE.MeshStandardMaterial({ color: "#ffffff" });
+    for (const [a, b] of [
+      [-hw - 0.3, gap0],
+      [gap1, hw + 0.3],
+    ]) {
+      const w = b - a;
+      if (w <= 0.05) continue;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, DODGE.wallH, DODGE.wallD), mat);
+      m.position.set((a + b) / 2, DODGE.wallH / 2, 0);
+      walls.add(m);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.16, DODGE.wallD + 0.1), capMat);
+      cap.position.set((a + b) / 2, DODGE.wallH, 0);
+      walls.add(cap);
+    }
+    g.add(walls);
+  }
+  return g;
+}
 const BG_NORMAL = new THREE.Color("#8fd8ff");
 const BG_STORM = new THREE.Color("#0b0d1c");
 const BG_FLASH = new THREE.Color("#f4f6ff");
@@ -93,9 +156,8 @@ export class PartyScene {
   private clouds: THREE.Group;
   private hemi: THREE.HemisphereLight;
   private stage = new THREE.Group();
-  private race: RaceView | null = null;
+  private dodge: THREE.Group | null = null;
   private sumo: SumoView | null = null;
-  private raceKey = "";
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
   private timeFn: () => number = () => 0;
@@ -159,18 +221,19 @@ export class PartyScene {
     this.gameId = gameId;
   }
 
-  /** 레이스 코스 (JSON 문자열). 빈 문자열이면 치움 */
-  setCourse(json: string) {
-    if (json === this.raceKey) return;
-    this.raceKey = json;
-    if (this.race) {
-      this.scene.remove(this.race.group);
-      this.race.dispose();
-      this.race = null;
-    }
-    if (json) {
-      this.race = new RaceView(JSON.parse(json) as Course);
-      this.scene.add(this.race.group);
+  /** 굴러온다! 바닥 켜기/끄기 */
+  setDodge(on: boolean) {
+    if (on && !this.dodge) {
+      this.dodge = makeDodgeField();
+      this.scene.add(this.dodge);
+    } else if (!on && this.dodge) {
+      this.scene.remove(this.dodge);
+      this.dodge.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        (m.material as THREE.Material | undefined)?.dispose?.();
+      });
+      this.dodge = null;
     }
   }
 
@@ -269,7 +332,7 @@ export class PartyScene {
       if (items[id]) continue;
       // 폭탄이 땅에 닿아 사라지면 폭발
       if (obj.data.kind === "bomb" && obj.mesh.position.y < 1.5) this.explosion(obj.target.x, obj.target.z);
-      else if (obj.data.kind !== "bomb") this.sparkle(obj.mesh.position);
+      else if (obj.data.kind !== "bomb" && !DODGE_KINDS.test(obj.data.kind)) this.sparkle(obj.mesh.position);
       this.scene.remove(obj.mesh);
       this.scene.remove(obj.marker);
       this.items.delete(id);
@@ -414,6 +477,8 @@ export class PartyScene {
       beam.position.y = 3;
       g.add(beam);
       mesh = g;
+    } else if (DODGE_KINDS.test(it.kind)) {
+      mesh = makeDodgeObstacle(it.kind);
     } else if (it.kind === "bomb") {
       const g = new THREE.Group();
       g.add(new THREE.Mesh(this.bombGeo, this.bombMat));
@@ -501,22 +566,11 @@ export class PartyScene {
 
   private cameraTarget() {
     const portrait = window.innerWidth < window.innerHeight;
-    if (this.mode === "arena" && this.race) {
-      // 레이스: 살아 있는 사람들 평균을 따라가되, 롤러가 화면 아래쪽에 보이게
-      const wz = this.race.wallZ(this.gameTime);
-      // 내 캐릭터를 따라감. 탈락했거나 결승했으면 아직 달리는 사람들 평균
-      const out = (o: ActorObj) => ["crushed", "fell", "finish"].includes(o.data?.flag ?? "");
-      const me = [...this.actors.values()].find((o) => o.data?.isMe && !out(o));
-      const alive = [...this.actors.values()].filter((o) => !out(o));
-      const focus = me
-        ? me.group.position.z
-        : alive.length
-          ? alive.reduce((sum, o) => sum + o.group.position.z, 0) / alive.length
-          : this.race.course.finishZ;
-      const cz = Math.max(this.race.course.finishZ - 4, Math.min(wz - 3, Math.max(wz - 12, focus)));
+    if (this.mode === "arena" && this.dodge) {
+      // 굴러온다!: 플레이어 뒤에서 앞쪽(장애물 오는 쪽)을 봄
       return portrait
-        ? { pos: new THREE.Vector3(0, 15, cz + 11), look: new THREE.Vector3(0, 0, cz - 4) }
-        : { pos: new THREE.Vector3(0, 11, cz + 8.5), look: new THREE.Vector3(0, 0, cz - 3.5) };
+        ? { pos: new THREE.Vector3(0, 15, 17), look: new THREE.Vector3(0, 0, -1.5) }
+        : { pos: new THREE.Vector3(0, 9.5, 12.5), look: new THREE.Vector3(0, 0, -1.2) };
     }
     if (this.mode === "arena" && this.sumo) {
       return portrait
@@ -559,9 +613,9 @@ export class PartyScene {
 
     // 레이스 코스
     this.gameTime = this.timeFn();
-    if (this.race) this.race.update(this.gameTime);
+
     if (this.sumo) this.sumo.update(this.gameTime, dt, t);
-    this.stage.visible = !((this.race || this.sumo) && this.mode === "arena");
+    this.stage.visible = !((this.dodge || this.sumo) && this.mode === "arena");
 
     // 하늘: 번개 게임은 폭풍
     const storm = false;
@@ -655,7 +709,18 @@ export class PartyScene {
 
     // 물건
     for (const it of this.items.values()) {
+      const prevZ = it.mesh.position.z;
       it.mesh.position.lerp(it.target, follow);
+      if (DODGE_KINDS.test(it.data.kind)) {
+        // 굴러오는 장애물: 앞으로 구르는 회전
+        const { type } = parseDodgeKind(it.data.kind);
+        const rad = type === "boulder" ? DODGE.boulderR : DODGE.logR;
+        if (type !== "wall") (it.mesh.children[0] as THREE.Object3D).rotation.x += (it.mesh.position.z - prevZ) / rad;
+        it.marker.visible = type === "boulder" && it.mesh.position.y > 1.2;
+        it.marker.position.set(it.mesh.position.x, 0.03, it.mesh.position.z);
+        it.marker.scale.setScalar(2.4);
+        continue;
+      }
       it.mesh.rotation.y += dt * (it.data.kind === "bomb" ? 1 : it.data.kind === "crown" ? 2 : 4);
       if (it.data.kind === "crown") {
         it.mesh.visible = it.target.y > -5;

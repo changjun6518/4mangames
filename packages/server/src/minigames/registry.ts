@@ -3,10 +3,10 @@
 import type { Minigame, MinigameContext } from "./Minigame.ts";
 import { Sumo } from "./sumo.ts";
 import { CrownGrab } from "./crown.ts";
-import { ObstacleRace } from "./obstacle-race.ts";
+import { Dodge } from "./dodge.ts";
 
 export const MINIGAME_FACTORIES: Record<string, (ctx: MinigameContext) => Minigame> = {
   sumo: (ctx) => new Sumo(ctx),
   crown: (ctx) => new CrownGrab(ctx),
-  "obstacle-race": (ctx) => new ObstacleRace(ctx),
+  dodge: (ctx) => new Dodge(ctx),
 };

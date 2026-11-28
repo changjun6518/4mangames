@@ -13,6 +13,10 @@ import {
   loadSession,
   reconnect,
   reconnectLoop,
+  wakeReconnect,
+  isSocketOpen,
+  dropConnection,
+  joinRoom as rejoinRoom,
   saveSession,
   send,
 } from "./net.ts";
@@ -48,6 +52,9 @@ let lastCueSeq = -1;
   },
   get me() {
     return room?.sessionId;
+  },
+  get room() {
+    return room;
   },
   scene,
 };
@@ -164,7 +171,7 @@ function render() {
     })),
   );
   scene.setItems(s.items ?? {});
-  scene.setCourse(inGame && s.gameId === "obstacle-race" ? s.gameData : "");
+  scene.setDodge(inGame && s.gameId === "dodge");
   scene.setSumo(inGame && s.gameId === "sumo");
   controls.setCooldown("a", (s.gameId === "sumo" || s.gameId === "crown") && (s.players[ctx.me]?.react ?? 0) > 0);
   playSounds(s, ctx.me, ctx.remainingMs);
@@ -221,7 +228,15 @@ function attachRoom(r: Room) {
     render();
   });
   r.onMessage("error", (msg: { message: string }) => toast(msg.message));
-  r.onLeave(async (code) => {
+  r.onLeave((code) => void handleDrop(r, code));
+}
+
+const abandoned = new WeakSet<Room>();
+
+async function handleDrop(r: Room, code: number) {
+  if (abandoned.has(r)) return;
+  abandoned.add(r);
+  {
     // 1000 = 직접 나감, 4000번대 = 서버가 정상적으로 내보냄
     const token = r.reconnectionToken;
     room = null;
@@ -238,14 +253,73 @@ function attachRoom(r: Room) {
       render();
     });
     reconnecting = null;
-    if (again) attachRoom(again);
-    else {
+    if (again) {
+      attachRoom(again);
+      toast("다시 연결됐어요");
+      return;
+    }
+    // 자리 유지 시간이 지났으면, 로비인 경우 같은 닉네임으로 다시 입장 시도
+    try {
+      attachRoom(await rejoinRoom(r.roomId, { nickname: localStorage.getItem(NICK_KEY) ?? "" }));
+      toast("방에 다시 들어왔어요");
+    } catch {
       clearSession();
       toast("연결이 끊겼어요");
       render();
     }
-  });
+  }
 }
+
+// 다른 앱(카톡 등)에 갔다가 돌아왔을 때: 연결이 죽어 있으면 바로 다시 연결
+let probing = false;
+function checkConnection() {
+  if (document.visibilityState !== "visible") return;
+  if (reconnecting) {
+    wakeReconnect();
+    return;
+  }
+  const r = room;
+  if (!r) {
+    // 끊긴 채로 첫 화면에 와 있으면 저장된 자리로 복귀 시도
+    const saved = loadSession();
+    if (saved && !busy) {
+      busy = true;
+      reconnect(saved.token)
+        .then((again) => attachRoom(again))
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false;
+          render();
+        });
+    }
+    return;
+  }
+  if (!isSocketOpen(r)) {
+    dropConnection(r);
+    void handleDrop(r, 1006);
+    return;
+  }
+  // 소켓이 열려 보여도 실제로 죽었을 수 있음: ping 보내고 2.5초 안에 답 없으면 끊고 재접속
+  if (probing) return;
+  probing = true;
+  const sentAt = Date.now();
+  try {
+    r.send("ping", { t: sentAt });
+  } catch {
+    /* 무시 */
+  }
+  setTimeout(() => {
+    probing = false;
+    if (room === r && clock.lastPong < sentAt) {
+      dropConnection(r);
+      void handleDrop(r, 1006);
+    }
+  }, 2500);
+}
+document.addEventListener("visibilitychange", checkConnection);
+window.addEventListener("pageshow", checkConnection);
+window.addEventListener("online", checkConnection);
+window.addEventListener("focus", checkConnection);
 
 function readNickname() {
   const raw = (document.getElementById("nickname") as HTMLInputElement)?.value ?? "";
