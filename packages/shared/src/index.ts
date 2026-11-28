@@ -38,44 +38,49 @@ export const MODE_LABEL: Record<GameMode, string> = {
   "1v3": "1대3",
 };
 
+export type Controls = "tap" | "joystick" | "joystick+button";
+
 export interface MinigameInfo {
   id: string;
   name: string;
   mode: GameMode;
-  /** 설명 카드에 보이는 한 줄 규칙 */
+  /** 설명 카드에 보이는 규칙 */
   description: string;
+  /** 설명 카드의 조작 안내 */
+  howTo: string;
+  controls: Controls;
   /** 이 미니게임을 할 수 있는 최소 인원 */
   minPlayers: number;
-  /** 1단계용 테스트 라운드인지 */
-  dummy: boolean;
+  /** 결과 화면에서 player.value 뒤에 붙는 단위 */
+  valueUnit: string;
 }
 
 export const MINIGAMES: MinigameInfo[] = [
   {
-    id: "tap-race",
-    name: "먼저 20번 탭",
+    id: "lightning",
+    name: "번개 반응",
     mode: "ffa",
-    description: "버튼을 가장 먼저 20번 누르면 1등!",
+    description: "하늘이 번쩍이면 가장 먼저 탭! 천둥만 치고 번개가 없을 때 누르면 그 라운드 실격. 3라운드.",
+    howTo: "화면 아무 데나 탭",
+    controls: "tap",
     minPlayers: 1,
-    dummy: true,
+    valueUnit: "점",
   },
   {
-    id: "team-tap",
-    name: "팀 합계 탭",
-    mode: "2v2",
-    description: "10초 동안 우리 팀이 누른 횟수를 합쳐서 더 많은 팀이 승리",
-    minPlayers: 2,
-    dummy: true,
-  },
-  {
-    id: "solo-tap",
-    name: "혼자 대 셋 연타",
-    mode: "1v3",
-    description: "혼자인 사람은 한 번이 세 번으로 쳐져요. 10초 뒤 더 많은 쪽이 승리",
-    minPlayers: 2,
-    dummy: true,
+    id: "coin-rain",
+    name: "코인 소나기",
+    mode: "ffa",
+    description: "하늘에서 떨어지는 코인을 주우세요. 빨간 표시는 폭탄! 맞으면 2초 기절하고 코인 절반을 떨굽니다.",
+    howTo: "화면을 누른 채 끌어서 이동",
+    controls: "joystick",
+    minPlayers: 1,
+    valueUnit: "개",
   },
 ];
+
+/** 경기장(원형) 반지름과 캐릭터 반지름. 서버 판정과 클라 그리기가 같이 씀 */
+export const ARENA_RADIUS = 6;
+export const PLAYER_RADIUS = 0.5;
 
 export function getMinigameInfo(id: string): MinigameInfo | undefined {
   return MINIGAMES.find((m) => m.id === id);
@@ -95,7 +100,12 @@ export interface ClientMessages {
     doubleLast?: boolean;
   };
   start: Record<string, never>;
-  tap: Record<string, never>;
+  /** at: 내가 추정한 서버 시각(ms). 반응 게임 지연 보정용 */
+  tap: { at?: number };
+  /** 조이스틱 방향 (길이 0~1). 화면 오른쪽 = +x, 화면 아래쪽 = +z */
+  move: { x: number; z: number };
+  /** 버튼 (대시 등) */
+  action: Record<string, never>;
   addBot: Record<string, never>;
   removeBot: { id: string };
   backToLobby: Record<string, never>;

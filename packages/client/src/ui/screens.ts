@@ -27,6 +27,12 @@ export interface PlayerView {
   team: number;
   role: string;
   value: number;
+  x: number;
+  z: number;
+  rot: number;
+  stun: boolean;
+  flag: string;
+  react: number;
 }
 
 export interface StateView {
@@ -41,7 +47,9 @@ export interface StateView {
   doubleRound: boolean;
   phaseEndsAt: number;
   gameText: string;
-  gameGoal: number;
+  items: Record<string, { kind: string; x: number; y: number; z: number }>;
+  cue: string;
+  cueSeq: number;
   ranking: string[];
 }
 
@@ -173,7 +181,7 @@ function settingsBlock(s: StateView, isHost: boolean) {
       <input type="checkbox" data-action="toggleGame" data-id="${m.id}" ${st.minigames.includes(m.id) ? "checked" : ""} ${
         isHost && !st.randomGames ? "" : "disabled"
       } />
-      ${esc(m.name)} <span class="tag">${MODE_LABEL[m.mode]}</span>${m.dummy ? ' <span class="tag dim">테스트</span>' : ""}
+      ${esc(m.name)} <span class="tag">${MODE_LABEL[m.mode]}</span>
     </label>`,
   ).join("");
   return `
@@ -225,6 +233,7 @@ export function introScreen(s: StateView, ctx: ViewCtx) {
     <div class="mode">${info ? MODE_LABEL[info.mode] : ""}</div>
     <h2>${esc(info?.name ?? s.gameId)}</h2>
     <p class="desc">${esc(info?.description ?? "")}</p>
+    ${info ? `<p class="howto">조작: ${esc(info.howTo)}</p>` : ""}
     ${assignment(s, ctx.me)}
     <p class="hint">${secs(ctx.remainingMs)}초 뒤 시작</p>
   </div>`;
@@ -232,45 +241,99 @@ export function introScreen(s: StateView, ctx: ViewCtx) {
 
 export function countdownScreen(s: StateView, ctx: ViewCtx) {
   const n = secs(ctx.remainingMs);
-  return `<div class="countdown"><div class="num">${n > 0 ? n : "시작!"}</div>${myRole(s, ctx.me)}</div>`;
+  const info = getMinigameInfo(s.gameId);
+  return `<div class="countdown"><div class="num">${n > 0 ? n : "시작!"}</div>${myRole(s, ctx.me)}${
+    info ? `<div class="my-role small">${esc(info.howTo)}</div>` : ""
+  }</div>`;
 }
 
 function myRole(s: StateView, me: string) {
   const p = s.players[me];
-  if (!p) return "";
-  if (p.team >= 0) return `<div class="my-role" style="color:${TEAM_COLORS[p.team]}">나는 ${TEAM_NAMES[p.team]}</div>`;
+  const mode = getMinigameInfo(s.gameId)?.mode;
+  if (!p || mode === "ffa" || !mode) return "";
+  if (mode === "2v2" && p.team >= 0) return `<div class="my-role" style="color:${TEAM_COLORS[p.team]}">나는 ${TEAM_NAMES[p.team]}</div>`;
   if (p.role === "solo") return `<div class="my-role">나는 혼자!</div>`;
   if (p.role === "trio") return `<div class="my-role">나는 셋 쪽</div>`;
   return "";
 }
 
 export function playingScreen(s: StateView, ctx: ViewCtx) {
-  const players = orderedPlayers(s);
-  const goal = Math.max(1, s.gameGoal);
-  const bars = players
+  if (s.gameId === "lightning") return lightningHud(s, ctx);
+  if (s.gameId === "coin-rain") return coinRainHud(s, ctx);
+  return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
+}
+
+function scoreChips(s: StateView, me: string, unit: string) {
+  return orderedPlayers(s)
+    .sort((a, b) => b.value - a.value)
+    .map(
+      (p) =>
+        `<div class="chip ${p.id === me ? "mine" : ""} ${p.stun ? "stunned" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(
+          p.nickname,
+        )}<b>${p.value}${unit}</b></div>`,
+    )
+    .join("");
+}
+
+function coinRainHud(s: StateView, ctx: ViewCtx) {
+  const me = s.players[ctx.me];
+  return `
+  <div class="game-hud">
+    <div class="hud-top">
+      <div class="timer">${secs(ctx.remainingMs)}</div>
+      <div class="chips">${scoreChips(s, ctx.me, "")}</div>
+    </div>
+    ${me?.stun ? '<div class="banner bad">펑! 기절</div>' : ""}
+    <div class="mine-big">🪙 ${me?.value ?? 0}</div>
+  </div>`;
+}
+
+const LIGHTNING_TEXT: Record<string, string> = {
+  ready: "준비…",
+  wait: "기다려…",
+  thunder: "우르릉…",
+  flash: "지금!",
+  result: "",
+};
+
+function lightningHud(s: StateView, ctx: ViewCtx) {
+  const me = s.players[ctx.me];
+  const rows = orderedPlayers(s)
     .map((p) => {
-      const pct = Math.min(100, (p.value / goal) * 100);
-      const c = p.team >= 0 ? TEAM_COLORS[p.team] : colorHex(p);
-      return `<div class="bar-row"><span class="who">${nameTag(p, ctx.me)}</span><div class="bar"><div style="width:${pct}%;background:${c}"></div></div><b>${p.value}</b></div>`;
+      let st = "";
+      if (p.flag === "early") st = '<span class="bad">실격</span>';
+      else if (p.flag === "tapped" || p.flag === "best") st = `<span class="${p.flag === "best" ? "good" : ""}">${p.react}ms</span>`;
+      else if (p.flag === "slow") st = '<span class="dim">놓침</span>';
+      return `<div class="chip ${p.id === ctx.me ? "mine" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(p.nickname)} ${st}<b>${p.value}점</b></div>`;
     })
     .join("");
+  let big = LIGHTNING_TEXT[s.cue] ?? "";
+  if (s.cue === "result") {
+    const best = orderedPlayers(s).find((p) => p.flag === "best");
+    big = best ? `${esc(best.nickname)} ${best.react}ms!` : "아무도 못 눌렀어요";
+  }
+  let mine = "";
+  if (me?.flag === "early") mine = '<div class="banner bad">너무 빨랐어요! 이번 라운드 실격</div>';
+  else if (me && (me.flag === "tapped" || me.flag === "best") && s.cue === "flash") mine = `<div class="banner good">${me.react}ms</div>`;
   return `
-  <div class="playing">
-    <div class="hud">
-      <div class="timer">${secs(ctx.remainingMs)}</div>
-      <div class="game-text">${esc(s.gameText)}</div>
-      ${myRole(s, ctx.me)}
+  <div class="game-hud lightning cue-${s.cue}">
+    <div class="hud-top">
+      <div class="round-text">${esc(s.gameText)}</div>
+      <div class="chips">${rows}</div>
     </div>
-    <div class="bars">${bars}</div>
-    <button class="tap" data-tap="1">탭!</button>
+    <div class="cue-text">${big}</div>
+    ${mine}
+    <div class="tap-hint">화면 아무 데나 탭</div>
   </div>`;
 }
 
 export function roundResultScreen(s: StateView, ctx: ViewCtx) {
+  const unit = getMinigameInfo(s.gameId)?.valueUnit ?? "";
   const players = orderedPlayers(s).sort((a, b) => b.total - a.total);
   const rows = players
     .map(
-      (p) => `<tr><td>${nameTag(p, ctx.me)}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+      (p) =>
+        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${p.value}${unit}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
     )
     .join("");
   const last = s.round >= s.totalRounds;
@@ -278,7 +341,7 @@ export function roundResultScreen(s: StateView, ctx: ViewCtx) {
   <div class="panel center result">
     ${roundBadge(s)}
     <h2>${esc(getMinigameInfo(s.gameId)?.name ?? "")} 결과</h2>
-    <table><thead><tr><th>이름</th><th>이번 판</th><th>총점</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>이름</th><th>기록</th><th>얻은 점수</th><th>총점</th></tr></thead><tbody>${rows}</tbody></table>
     <p class="hint">${last ? "최종 결과까지" : "다음 판까지"} ${secs(ctx.remainingMs)}초</p>
   </div>`;
 }

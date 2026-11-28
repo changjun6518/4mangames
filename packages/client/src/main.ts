@@ -1,7 +1,8 @@
 // 클라이언트는 입력을 보내고 그리기만 합니다. 게임 판단은 전부 서버.
 import "./style.css";
 import type { Room } from "colyseus.js";
-import { CODE_LENGTH, PLAYER_COLORS, normalizeCode, sanitizeNickname } from "@party/shared";
+import { CODE_LENGTH, PLAYER_COLORS, getMinigameInfo, normalizeCode, sanitizeNickname } from "@party/shared";
+import { TouchControls } from "./controls.ts";
 import {
   ServerClock,
   clearSession,
@@ -32,6 +33,12 @@ const app = document.getElementById("app")!;
 const toastEl = document.getElementById("toast")!;
 const scene = new PartyScene(document.getElementById("scene") as HTMLCanvasElement);
 const clock = new ServerClock();
+const controls = new TouchControls({
+  onTap: () => room?.send("tap", { at: clock.now() }),
+  onMove: (x, z) => room?.send("move", { x, z }),
+  onAction: () => room?.send("action", {}),
+});
+let lastCueSeq = -1;
 
 const NICK_KEY = "party.nickname";
 
@@ -68,8 +75,10 @@ function render() {
     return;
   }
   if (!room || !state) {
-    scene.setPhase("home");
+    scene.setView("home", "lobby", "");
     scene.setActors([]);
+    scene.setItems({});
+    controls.setMode("none");
     setHtml(
       homeScreen({
         nickname: (document.getElementById("nickname") as HTMLInputElement)?.value ?? localStorage.getItem(NICK_KEY) ?? "",
@@ -88,7 +97,9 @@ function render() {
     shareUrl: `${location.origin}/r/${s.code}`,
   };
 
-  scene.setPhase(s.phase);
+  const info = getMinigameInfo(s.gameId);
+  const inGame = ["intro", "countdown", "playing", "roundResult"].includes(s.phase);
+  scene.setView(s.phase, inGame && info ? "arena" : "lobby", s.gameId);
   scene.setActors(
     orderedPlayers(s).map((p) => ({
       id: p.id,
@@ -97,8 +108,21 @@ function render() {
       connected: p.connected,
       value: p.value,
       rank: p.rank,
+      x: p.x,
+      z: p.z,
+      rot: p.rot,
+      stun: p.stun,
+      flag: p.flag,
+      isMe: p.id === ctx.me,
     })),
   );
+  scene.setItems(s.items ?? {});
+  if (s.cueSeq !== lastCueSeq) {
+    if (lastCueSeq !== -1) scene.cue(s.cue);
+    if (s.cue === "flash") navigator.vibrate?.(30);
+    lastCueSeq = s.cueSeq;
+  }
+  controls.setMode(s.phase === "playing" && info ? info.controls : "none");
 
   document.body.dataset.phase = s.phase;
   switch (s.phase) {
@@ -307,31 +331,11 @@ app.addEventListener("change", (e) => {
   }
 });
 
-// 탭은 click보다 빠른 pointerdown으로 (지연 없음, 연타 가능)
-app.addEventListener("pointerdown", (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tap]");
-  if (!el || !room || state?.phase !== "playing") return;
-  e.preventDefault();
-  room.send("tap", {});
-  el.classList.remove("hit");
-  void el.offsetWidth;
-  el.classList.add("hit");
-  navigator.vibrate?.(10);
-});
-
 app.addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
   const id = (e.target as HTMLElement).id;
   if (id === "code") void doJoin();
   if (id === "nickname") void (linkCode ? doJoin() : doCreate());
-});
-
-// 개발용: 키보드 스페이스로도 탭 (PC 브라우저 테스트)
-window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && room && state?.phase === "playing" && !e.repeat) {
-    e.preventDefault();
-    room.send("tap", {});
-  }
 });
 
 // ------------------------------------------------------------------ 시작

@@ -39,27 +39,30 @@ async function main() {
     console.log("5번째 입장 거절 OK:", e.message);
   }
 
-  host.send("settings", { randomGames: false, minigames: ["tap-race", "team-tap"] });
+  host.send("settings", { randomGames: false, minigames: ["lightning"] });
+  await waitFor(host, (s) => s.settings.minigames.length === 1);
+  host.send("settings", { minigames: ["lightning", "coin-rain"] });
   await waitFor(host, (s) => s.settings.minigames.length === 2);
-  host.send("settings", { minigames: ["tap-race", "team-tap", "solo-tap"] });
-  await waitFor(host, (s) => s.settings.minigames.length === 3);
   host.send("settings", { rounds: 5, randomGames: true, doubleLast: true });
   for (const r of others) r.send("ready", { ready: true });
   await waitFor(host, (s) => [...s.players.values()].filter((p: any) => !p.isHost).every((p: any) => p.ready));
   host.send("start", {});
 
-  // 플레이 중이면 계속 탭 (사람마다 속도 다르게)
+  // 플레이 중이면 아무렇게나 움직이고 가끔 탭
   const timers = all.map((r, i) =>
     setInterval(() => {
-      if (r.state.phase === "playing") r.send("tap", {});
-    }, 80 + i * 40),
+      if (r.state.phase !== "playing") return;
+      const a = Math.random() * Math.PI * 2;
+      r.send("move", { x: Math.cos(a), z: Math.sin(a) });
+      if (r.state.cue === "flash" || Math.random() < 0.02) r.send("tap", { at: Date.now() });
+    }, 120 + i * 30),
   );
 
   let lastRound = 0;
   host.onStateChange((s: any) => {
     if (s.phase === "roundResult" && s.round !== lastRound) {
       lastRound = s.round;
-      const rows = [...s.players.values()].map((p: any) => `${p.nickname}+${p.roundPoints}=${p.total}`).join("  ");
+      const rows = [...s.players.values()].map((p: any) => `${p.nickname}(${p.value})+${p.roundPoints}=${p.total}`).join("  ");
       console.log(`${s.round}/${s.totalRounds}판 ${s.gameId}${s.doubleRound ? " (2배)" : ""}: ${rows}`);
     }
   });

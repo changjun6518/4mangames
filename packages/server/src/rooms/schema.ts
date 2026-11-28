@@ -25,8 +25,27 @@ export class Player extends Schema {
   @type("int8") team = -1;
   /** "" | "solo" | "trio" */
   @type("string") role = "";
-  /** 미니게임 표시값 (더미: 탭 수) */
+  /** 미니게임 점수 표시값 (코인 수, 라운드 점수 등) */
   @type("uint16") value = 0;
+
+  // 경기장 위치 (움직이는 미니게임)
+  @type("float32") x = 0;
+  @type("float32") z = 0;
+  /** 바라보는 방향 (라디안, +z 기준) */
+  @type("float32") rot = 0;
+  @type("boolean") stun = false;
+  /** 미니게임별 짧은 상태 표시 (예: "early", "tapped") */
+  @type("string") flag = "";
+  /** 반응 시간 등 ms 값 */
+  @type("uint16") react = 0;
+}
+
+/** 경기장 위 물건 (코인, 폭탄 등) */
+export class Item extends Schema {
+  @type("string") kind = "";
+  @type("float32") x = 0;
+  @type("float32") y = 0;
+  @type("float32") z = 0;
 }
 
 export class Settings extends Schema {
@@ -54,7 +73,11 @@ export class PartyState extends Schema {
 
   /** 미니게임 공통 표시 */
   @type("string") gameText = "";
-  @type("uint16") gameGoal = 0;
+  @type({ map: Item }) items = new MapSchema<Item>();
+  /** 미니게임 신호 (예: 번개 반응의 "wait" | "thunder" | "flash" | "result") */
+  @type("string") cue = "";
+  /** cue가 바뀔 때마다 1 증가 (같은 cue가 반복돼도 클라가 효과를 다시 냄) */
+  @type("uint16") cueSeq = 0;
 
   /** 최종 결과 순서 (player id) */
   @type(["string"]) ranking = new ArraySchema<string>();
