@@ -3,6 +3,7 @@
 // 먼저 20초를 채우거나, 50초 뒤 가장 오래 쓴 사람이 1등.
 import { ARENA_RADIUS, PLAYER_RADIUS } from "@party/shared";
 import type { RoundResult } from "../core/scoring.ts";
+import { splitByMass } from "../core/bodies.ts";
 import { Item } from "../rooms/schema.ts";
 import { Minigame, type MinigameInput } from "./Minigame.ts";
 
@@ -29,7 +30,7 @@ const PARRY_STUN_MS = 750;
 const GRAB_PROTECT_MS = 900;
 /** 떨어진 왕관을 다시 주울 수 있기까지 (떨군 본인은 더 길게) */
 const CROWN_PICKUP_DELAY = 350;
-const CROWN_OWNER_DELAY = 1200;
+const CROWN_OWNER_DELAY = 6000;
 const CROWN_PICKUP_RADIUS = 0.85;
 const CROWN_GRAVITY = 20;
 const R = PLAYER_RADIUS;
@@ -223,6 +224,7 @@ export class CrownGrab extends Minigame {
     let bestD = CROWN_PICKUP_RADIUS;
     for (const f of this.f) {
       if (now < f.stunnedUntil) continue;
+      // 뺏긴 사람은 다른 누군가 한 번 주울 때까지 못 주움 (아무도 안 주우면 6초 뒤 허용)
       if (f.id === c.droppedBy && now < c.ownerPickableAt) continue;
       const dd = Math.hypot(f.x - c.x, f.z - c.z);
       if (dd < bestD) {
@@ -232,6 +234,7 @@ export class CrownGrab extends Minigame {
     }
     if (best) {
       c.holder = best.id;
+      c.droppedBy = "";
       best.protectUntil = now + GRAB_PROTECT_MS;
       this.event("grab", best.x, best.z);
     }
@@ -264,10 +267,12 @@ export class CrownGrab extends Minigame {
         const nx = dx / dist;
         const nz = dz / dist;
         const overlap = Math.max(0, 2 * R - dist);
-        a.x -= nx * overlap * 0.5;
-        a.z -= nz * overlap * 0.5;
-        b.x += nx * overlap * 0.5;
-        b.z += nz * overlap * 0.5;
+        // 버티는 사람은 무거워서 잘 안 밀림 (길막)
+        const [ka, kb] = splitByMass(a, b);
+        a.x -= nx * overlap * ka;
+        a.z -= nz * overlap * ka;
+        b.x += nx * overlap * kb;
+        b.z += nz * overlap * kb;
 
         const aDash = now < a.dashUntil && !a.hitThisDash.has(b.id);
         const bDash = now < b.dashUntil && !b.hitThisDash.has(a.id);
@@ -287,10 +292,10 @@ export class CrownGrab extends Minigame {
           const rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
           if (rel < 0) {
             const imp = -rel * 0.75;
-            a.vx -= imp * nx;
-            a.vz -= imp * nz;
-            b.vx += imp * nx;
-            b.vz += imp * nz;
+            a.vx -= imp * nx * 2 * ka;
+            a.vz -= imp * nz * 2 * ka;
+            b.vx += imp * nx * 2 * kb;
+            b.vz += imp * nz * 2 * kb;
           }
         }
       }

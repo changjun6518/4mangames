@@ -3,6 +3,7 @@
 // 가짜가 표를 가장 많이 받으면(동점 제외) 진짜들 승리, 아니면 가짜 승리. 점수는 1대3 표와 같음.
 import { ARENA_RADIUS, FAKE, FAKE_PADS, PLAYER_RADIUS, type FakeReveal } from "@party/shared";
 import type { RoundResult } from "../core/scoring.ts";
+import { splitByMass } from "../core/bodies.ts";
 import { Minigame, type MinigameInput } from "./Minigame.ts";
 
 const WALK_SPEED = 4.8;
@@ -132,10 +133,12 @@ export class FakeHunt extends Minigame {
         const dist = Math.hypot(dx, dz) || 1e-4;
         const overlap = 2 * R - dist;
         if (overlap <= 0) continue;
-        a.x -= (dx / dist) * overlap * 0.5;
-        a.z -= (dz / dist) * overlap * 0.5;
-        b.x += (dx / dist) * overlap * 0.5;
-        b.z += (dz / dist) * overlap * 0.5;
+        // 버티는 사람은 무거워서 잘 안 밀림 (길막)
+        const [ka, kb] = splitByMass(a, b);
+        a.x -= (dx / dist) * overlap * ka;
+        a.z -= (dz / dist) * overlap * ka;
+        b.x += (dx / dist) * overlap * kb;
+        b.z += (dz / dist) * overlap * kb;
       }
     }
     this.sync();

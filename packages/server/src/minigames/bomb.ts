@@ -3,6 +3,7 @@
 // 한 명 남을 때까지 새 폭탄이 계속 등장. 늦게 탈락할수록 높은 순위.
 import { ARENA_RADIUS, PLAYER_RADIUS } from "@party/shared";
 import type { RoundResult } from "../core/scoring.ts";
+import { splitByMass } from "../core/bodies.ts";
 import { Minigame, type MinigameInput } from "./Minigame.ts";
 
 // ---- 튜닝 값
@@ -19,7 +20,9 @@ const DASH_SPEED = 12;
 const DASH_MS = 200;
 const DASH_COOLDOWN_MS = 1600;
 /** 받은 직후 되넘기기 금지 시간 */
-const PASS_BACK_LOCK_MS = 700;
+const PASS_BACK_LOCK_MS = 1500;
+/** 폭탄을 받은 직후 이 시간 동안은 아무에게도 못 넘김 (받자마자 바로 넘기기 방지) */
+const HOLD_LOCK_MS = 1000;
 const R = PLAYER_RADIUS;
 const WALL = ARENA_RADIUS - R;
 
@@ -50,6 +53,8 @@ export class BombPass extends Minigame {
   private p: P[] = [];
   private t0 = 0;
   private holder = "";
+  /** 이 시각 전에는 폭탄을 넘길 수 없음 */
+  private passLockUntil = 0;
   private explodeAt = 0;
   private nextBombAt = 0;
   private outOrder = 0;
@@ -180,19 +185,22 @@ export class BombPass extends Minigame {
         const nx = dx / dist;
         const nz = dz / dist;
         const overlap = Math.max(0, 2 * R - dist);
-        a.x -= nx * overlap * 0.5;
-        a.z -= nz * overlap * 0.5;
-        b.x += nx * overlap * 0.5;
-        b.z += nz * overlap * 0.5;
+        // 버티는 사람은 무거워서 잘 안 밀림 (길막)
+        const [ka, kb] = splitByMass(a, b);
+        a.x -= nx * overlap * ka;
+        a.z -= nz * overlap * ka;
+        b.x += nx * overlap * kb;
+        b.z += nz * overlap * kb;
         const rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
         if (rel < 0) {
           const imp = -rel * 0.8;
-          a.vx -= imp * nx;
-          a.vz -= imp * nz;
-          b.vx += imp * nx;
-          b.vz += imp * nz;
+          a.vx -= imp * nx * 2 * ka;
+          a.vz -= imp * nz * 2 * ka;
+          b.vx += imp * nx * 2 * kb;
+          b.vz += imp * nz * 2 * kb;
         }
         // 폭탄 넘기기
+        if (now < this.passLockUntil) continue;
         if (this.holder === a.id && now >= (b.lockFrom[a.id] ?? 0)) this.pass(a, b, now);
         else if (this.holder === b.id && now >= (a.lockFrom[b.id] ?? 0)) this.pass(b, a, now);
       }
@@ -203,6 +211,7 @@ export class BombPass extends Minigame {
     this.holder = to.id;
     // 받은 사람은 잠깐 준 사람에게 되넘길 수 없음
     from.lockFrom[to.id] = now + PASS_BACK_LOCK_MS;
+    this.passLockUntil = now + HOLD_LOCK_MS;
     this.event("pass", to.x, to.z);
   }
 
@@ -222,8 +231,8 @@ export class BombPass extends Minigame {
       pl.role = p.id === this.holder ? "bomb" : "";
       pl.flag = p.out ? "boom" : now < p.dashUntil ? "dash" : "";
       pl.stun = false;
-      // 1 = 곧 터짐 (심지 빨리 깜빡임). 정확한 시간은 안 보냄
-      pl.react = p.id === this.holder && this.explodeAt - now < WARN_MS ? 1 : 0;
+      // 1 = 곧 터짐 (심지 빨리 깜빡임), +2 = 방금 받아서 아직 못 넘김. 정확한 시간은 안 보냄
+      pl.react = p.id === this.holder ? (this.explodeAt - now < WARN_MS ? 1 : 0) + (now < this.passLockUntil ? 2 : 0) : 0;
       pl.value = p.out ? 0 : 1;
     }
   }

@@ -57,6 +57,8 @@ interface ActorObj {
   crown: THREE.Group;
   bombHat: THREE.Group;
   snowHat: THREE.Mesh;
+  shadow: THREE.Mesh;
+  meRingBase: number;
   ice: THREE.Mesh;
   windT: number;
   data: SceneActor;
@@ -585,6 +587,8 @@ export class PartyScene {
       snowHat,
       ice,
       windT: 0,
+      shadow,
+      meRingBase: 0.02,
       data: null as unknown as SceneActor,
     };
   }
@@ -715,6 +719,18 @@ export class PartyScene {
     this.shake = Math.max(this.shake, 0.35);
   }
 
+  /** 점프/착지 먼지 (발밑에 퍼지는 하얀 고리) */
+  private dust(x: number, z: number) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.3, 0.45, 20),
+      new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.8, side: THREE.DoubleSide }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.05, z);
+    this.scene.add(ring);
+    this.effects.push({ obj: ring, age: 0, life: 0.35, grow: 1.6 });
+  }
+
   private sparkle(pos: THREE.Vector3) {
     const mesh = new THREE.Mesh(this.boomGeo, new THREE.MeshBasicMaterial({ color: "#fff2a8", transparent: true, opacity: 0.9 }));
     mesh.position.copy(pos);
@@ -837,9 +853,21 @@ export class PartyScene {
       // 착지하면 납작, 위로 뜨면 길쭉
       const vy = (obj.group.position.y - obj.lastY) / Math.max(dt, 1e-3);
       obj.lastY = obj.group.position.y;
-      if (obj.vy < -2 && Math.abs(vy) < 0.5 && obj.group.position.y < 0.2) obj.squash = 0.35;
+      if (obj.vy < -2 && Math.abs(vy) < 0.5 && obj.group.position.y < 0.2) {
+        obj.squash = 0.45;
+        this.dust(obj.group.position.x, obj.group.position.z);
+      }
+      // 뛰어오르는 순간에도 먼지
+      if (this.mode === "arena" && obj.vy <= 0.5 && vy > 4 && obj.group.position.y < 0.5) this.dust(obj.group.position.x, obj.group.position.z);
+      // 그림자와 내 표시 고리는 바닥에 붙어 있고, 높이 뜰수록 작고 흐려짐 → 점프가 잘 보임
+      const h = Math.max(0, obj.group.position.y);
+      obj.shadow.position.y = 0.012 - obj.group.position.y;
+      obj.shadow.scale.setScalar(Math.max(0.35, 1 - h * 0.25));
+      (obj.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.08, 0.3 - h * 0.08);
+      obj.shadow.visible = obj.group.position.y > -0.5;
+      obj.meRing.position.y = 0.02 - obj.group.position.y;
       obj.vy = vy;
-      const stretch = Math.max(-0.25, Math.min(0.25, -vy * 0.04));
+      const stretch = Math.max(-0.35, Math.min(0.3, -vy * 0.055));
       obj.squash = Math.max(0, obj.squash - dt * 3);
       const sq = obj.squash * Math.cos(obj.squash * 9) + stretch;
       const crushed = a.flag === "crushed" || a.flag === "sawed";

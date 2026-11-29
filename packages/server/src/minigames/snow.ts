@@ -3,6 +3,7 @@
 // 한 명 남거나 시간이 끝나면 점수 순으로 순위.
 import { ARENA_RADIUS, PLAYER_RADIUS } from "@party/shared";
 import type { RoundResult } from "../core/scoring.ts";
+import { splitByMass } from "../core/bodies.ts";
 import { Item } from "../rooms/schema.ts";
 import { Minigame, type MinigameInput } from "./Minigame.ts";
 
@@ -257,10 +258,12 @@ export class SnowFight extends Minigame {
         const dist = Math.hypot(dx, dz) || 1e-4;
         const overlap = 2 * R - dist;
         if (overlap <= 0) continue;
-        a.x -= (dx / dist) * overlap * 0.5;
-        a.z -= (dz / dist) * overlap * 0.5;
-        b.x += (dx / dist) * overlap * 0.5;
-        b.z += (dz / dist) * overlap * 0.5;
+        // 버티는 사람은 무거워서 잘 안 밀림 (길막)
+        const [ka, kb] = splitByMass(a, b);
+        a.x -= (dx / dist) * overlap * ka;
+        a.z -= (dz / dist) * overlap * ka;
+        b.x += (dx / dist) * overlap * kb;
+        b.z += (dz / dist) * overlap * kb;
       }
     }
   }

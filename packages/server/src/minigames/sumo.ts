@@ -7,6 +7,7 @@
 //  - 방어 중에는 느리고 쿨타임이 있어서, 방어만 하면 바닥이 줄어들 때 위험
 import { PLAYER_RADIUS, sumoRadius } from "@party/shared";
 import type { RoundResult } from "../core/scoring.ts";
+import { splitByMass } from "../core/bodies.ts";
 import { Minigame, type MinigameInput } from "./Minigame.ts";
 
 // ---- 튜닝 값
@@ -220,10 +221,12 @@ export class Sumo extends Minigame {
         const nz = dz / dist;
         // 겹침 풀기
         const overlap = Math.max(0, 2 * R - dist);
-        a.x -= nx * overlap * 0.5;
-        a.z -= nz * overlap * 0.5;
-        b.x += nx * overlap * 0.5;
-        b.z += nz * overlap * 0.5;
+        // 버티는 사람은 무거워서 잘 안 밀림 (길막)
+        const [ka, kb] = splitByMass(a, b);
+        a.x -= nx * overlap * ka;
+        a.z -= nz * overlap * ka;
+        b.x += nx * overlap * kb;
+        b.z += nz * overlap * kb;
 
         const aDash = now < a.dashUntil && !a.hitThisDash.has(b.id);
         const bDash = now < b.dashUntil && !b.hitThisDash.has(a.id);
@@ -243,10 +246,10 @@ export class Sumo extends Minigame {
           const rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
           if (rel < 0) {
             const imp = -rel * 0.75;
-            a.vx -= imp * nx;
-            a.vz -= imp * nz;
-            b.vx += imp * nx;
-            b.vz += imp * nz;
+            a.vx -= imp * nx * 2 * ka;
+            a.vz -= imp * nz * 2 * ka;
+            b.vx += imp * nx * 2 * kb;
+            b.vz += imp * nz * 2 * kb;
           }
         }
       }
