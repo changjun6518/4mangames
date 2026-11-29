@@ -130,8 +130,9 @@ requestAnimationFrame(function feedInput() {
   if (me?.role === "snow") speed = 4.3;
   if (me?.role === "bomb") speed = 5.8;
   if (me?.flag === "block") speed = 1.4;
-  // 디버그: 주소에 ?nopredict 를 붙이면 예측 이동 끔 (비교용)
-  if (location.search.includes("nopredict")) speed = 0;
+  // 화면 예측 이동은 기본으로 끔 (원래 방식: 서버 위치를 부드럽게 따라감).
+  // 주소에 ?predict 를 붙이면 예측 이동을 켜서 비교해 볼 수 있음
+  if (!location.search.includes("predict") || location.search.includes("nopredict")) speed = 0;
   scene.setLocalInput(v.x, v.z, speed);
   scene.setLatency(clock.rtt);
   requestAnimationFrame(feedInput);
