@@ -9,6 +9,7 @@ import { Server, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { ROOM_NAME, normalizeCode } from "@party/shared";
 import { PartyRoom } from "./rooms/PartyRoom.ts";
+import { HubRoom } from "./rooms/HubRoom.ts";
 
 const PORT = Number(process.env.PORT ?? 2567);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -39,8 +40,11 @@ if (hasClientBuild) {
 const server = http.createServer(app);
 const gameServer = new Server({ transport: new WebSocketTransport({ server }), greet: false });
 gameServer.define(ROOM_NAME, PartyRoom);
+gameServer.define("hub", HubRoom);
 
-gameServer.listen(PORT, "0.0.0.0").then(() => {
+gameServer.listen(PORT, "0.0.0.0").then(async () => {
+  // 로비(방 목록/접속자)는 서버에 하나만, 항상 켜 둠
+  await matchMaker.createRoom("hub", {});
   const lan = Object.values(os.networkInterfaces())
     .flat()
     .filter((i) => i && i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254."))

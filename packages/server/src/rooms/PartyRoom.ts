@@ -16,6 +16,7 @@ import {
   type Phase,
 } from "@party/shared";
 import { PartyState, Player } from "./schema.ts";
+import { randomRoomName, removeRoom, reportRoom } from "../core/registry.ts";
 import { buildSchedule, assignTeams, pickSolo } from "../core/schedule.ts";
 import { pointsForRound, rankStandings, roundTopIds, compareStandings, type Standing } from "../core/scoring.ts";
 import type { Minigame, MinigameContext } from "../minigames/Minigame.ts";
@@ -56,11 +57,14 @@ export class PartyRoom extends Room<PartyState> {
   private lastSoloId: string | null = null;
   private tapTimes = new Map<string, number[]>();
 
-  onCreate() {
+  onCreate(options?: { roomName?: string }) {
     this.roomId = generateCode();
     usedCodes.add(this.roomId);
     this.setState(new PartyState());
     this.state.code = this.roomId;
+    const wanted = String(options?.roomName ?? "").replace(/\s+/g, " ").trim().slice(0, 16);
+    this.state.name = wanted || randomRoomName();
+    this.report();
     this.state.settings.minigames.push(...MINIGAMES.map((m) => m.id));
 
     this.onMessage("ping", (client, msg: ClientMessages["ping"]) => {
@@ -171,6 +175,7 @@ export class PartyRoom extends Room<PartyState> {
   }
 
   onDispose() {
+    removeRoom(this.roomId);
     usedCodes.delete(this.roomId);
     console.log(`[room ${this.roomId}] 닫힘`);
   }
@@ -374,7 +379,25 @@ export class PartyRoom extends Room<PartyState> {
     return humans.length > 0 && humans.every((p) => p.practiceReady);
   }
 
+  private lastReport = 0;
+
+  /** 로비 방 목록에 내 상태 알리기 */
+  private report() {
+    const host = this.state.players.get(this.state.hostId);
+    reportRoom({
+      code: this.roomId,
+      name: this.state.name,
+      host: host?.nickname ?? "",
+      phase: this.state.phase,
+      players: this.orderedPlayers().map((p) => ({ nickname: p.nickname, connected: p.connected, isBot: p.isBot })),
+    });
+  }
+
   private update(dt: number) {
+    if (Date.now() - this.lastReport > 500) {
+      this.lastReport = Date.now();
+      this.report();
+    }
     const phase = this.state.phase as Phase;
     const now = Date.now();
 

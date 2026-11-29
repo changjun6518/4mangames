@@ -29,8 +29,13 @@ export function clearSession() {
   sessionStorage.removeItem(SESSION_KEY);
 }
 
-export function createRoom(opts: JoinOptions) {
+export function createRoom(opts: JoinOptions & { roomName?: string }) {
   return client.create(ROOM_NAME, opts);
+}
+
+/** 로비(접속자 + 방 목록) 입장 */
+export function joinHub(nickname: string) {
+  return client.joinOrCreate("hub", { nickname });
 }
 
 export function joinRoom(code: string, opts: JoinOptions) {

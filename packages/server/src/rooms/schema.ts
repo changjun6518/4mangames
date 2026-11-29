@@ -63,6 +63,8 @@ export class Settings extends Schema {
 
 export class PartyState extends Schema {
   @type("string") code = "";
+  /** 방 이름 (안 정하면 자동으로 지어 줌) */
+  @type("string") name = "";
   /** lobby | intro | countdown | playing | roundResult | final */
   @type("string") phase = "lobby";
   @type("string") hostId = "";

@@ -14,6 +14,7 @@ import {
   loadSession,
   reconnect,
   reconnectLoop,
+  joinHub,
   wakeReconnect,
   onLateReconnect,
   isSocketOpen,
@@ -35,6 +36,8 @@ import {
   practiceScreen,
   roundResultScreen,
   type StateView,
+  type HubView,
+  hubScreen,
   type ViewCtx,
 } from "./ui/screens.ts";
 
@@ -48,6 +51,47 @@ const controls = new TouchControls({
   onAction: (kind) => room?.send("action", { kind }),
 });
 let lastCueSeq = -1;
+// 로비(접속자 + 방 목록)
+let hub: Room | null = null;
+let hubState: HubView | null = null;
+
+async function enterHub() {
+  const nickname = readNickname();
+  if (hub) {
+    hub.send("setName", { nickname });
+    render();
+    return;
+  }
+  busy = true;
+  render();
+  try {
+    const h = await joinHub(nickname);
+    hub = h;
+    h.onStateChange((s: any) => {
+      hubState = s.toJSON() as HubView;
+      if (!room) render();
+    });
+    h.onLeave(() => {
+      if (hub === h) {
+        hub = null;
+        hubState = null;
+        if (!room) render();
+      }
+    });
+  } catch (e) {
+    toast(`로비에 들어갈 수 없어요: ${errMsg(e)}`);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+function leaveHub() {
+  const h = hub;
+  hub = null;
+  hubState = null;
+  void h?.leave(true);
+}
 // 연습 라운지의 준비완료 버튼 (조작 레이어보다 위에 있어야 눌림)
 const readyBtn = document.getElementById("practice-ready") as HTMLButtonElement;
 function togglePracticeReady() {
@@ -173,6 +217,16 @@ function render() {
     setHtml(messageScreen("다시 연결하는 중…", reconnecting));
     return;
   }
+  if ((!room || !state) && hub && hubState && !linkCode) {
+    paintReadyBtn(null, "");
+    music.set("calm");
+    scene.setView("home", "lobby", "");
+    scene.setActors([]);
+    scene.setItems({});
+    controls.setMode("none");
+    setHtml(hubScreen(hubState, localStorage.getItem(NICK_KEY) ?? "", busy));
+    return;
+  }
   if (!room || !state) {
     paintReadyBtn(null, "");
     music.set("calm");
@@ -295,6 +349,7 @@ setInterval(() => {
 // ------------------------------------------------------------------ 방 연결
 
 function attachRoom(r: Room) {
+  leaveHub();
   room = r;
   saveSession(r);
   clock.attach(r);
@@ -329,6 +384,7 @@ async function handleDrop(r: Room, code: number) {
       if (code === 4011) toast("다른 기기나 브라우저에서 같은 닉네임으로 들어왔어요");
       clearSession();
       render();
+      if (code !== 4011 && localStorage.getItem(NICK_KEY)) void enterHub();
       return;
     }
     const again = await recover(r.roomId, token);
@@ -341,6 +397,7 @@ async function handleDrop(r: Room, code: number) {
     clearSession();
     toast("연결이 끊겼어요");
     render();
+    if (localStorage.getItem(NICK_KEY)) void enterHub();
   }
 }
 
@@ -466,7 +523,8 @@ window.addEventListener("online", checkConnection);
 window.addEventListener("focus", checkConnection);
 
 function readNickname() {
-  const raw = (document.getElementById("nickname") as HTMLInputElement)?.value ?? "";
+  const input = document.getElementById("nickname") as HTMLInputElement | null;
+  const raw = input ? input.value : localStorage.getItem(NICK_KEY) ?? "";
   // 이름을 안 적으면 겹치지 않게 번호를 붙임 (같은 이름 = 같은 사람으로 보기 때문)
   const nickname = raw.trim() ? sanitizeNickname(raw) : localStorage.getItem(NICK_KEY) || `플레이어${Math.floor(Math.random() * 90) + 10}`;
   localStorage.setItem(NICK_KEY, nickname);
@@ -474,10 +532,13 @@ function readNickname() {
 }
 
 async function doCreate() {
+  // 화면을 다시 그리기 전에 입력값을 먼저 읽음
+  const roomName = (document.getElementById("roomName") as HTMLInputElement | null)?.value ?? "";
+  const nickname = readNickname();
   busy = true;
   render();
   try {
-    attachRoom(await createRoom({ nickname: readNickname() }));
+    attachRoom(await createRoom({ nickname, roomName }));
   } catch (e) {
     toast(`방을 만들 수 없어요: ${errMsg(e)}`);
   } finally {
@@ -518,6 +579,21 @@ async function leave() {
   state = null;
   render();
   await r?.leave(true);
+  // 방에서 나오면 로비로
+  if (localStorage.getItem(NICK_KEY)) void enterHub();
+}
+
+async function joinFromList(code: string) {
+  busy = true;
+  render();
+  try {
+    attachRoom(await joinRoom(code, { nickname: readNickname() }));
+  } catch (e) {
+    toast(errMsg(e));
+  } finally {
+    busy = false;
+    render();
+  }
 }
 
 async function share() {
@@ -550,7 +626,16 @@ app.addEventListener("click", (e) => {
   const r = room;
   switch (a) {
     case "create":
+    case "hubCreate":
       return void doCreate();
+    case "enterHub":
+      return void enterHub();
+    case "hubJoin":
+      return void joinFromList(el.dataset.code!);
+    case "changeName":
+      leaveHub();
+      lastHtml = "";
+      return render();
     case "join":
       return void doJoin();
     case "forgetLink":
@@ -665,4 +750,5 @@ document.addEventListener(
     clearSession();
   }
   render();
+  if (!linkCode && localStorage.getItem(NICK_KEY)) void enterHub();
 })();

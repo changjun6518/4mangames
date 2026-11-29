@@ -43,6 +43,7 @@ export interface PlayerView {
 
 export interface StateView {
   code: string;
+  name: string;
   phase: string;
   hostId: string;
   players: Record<string, PlayerView>;
@@ -94,6 +95,60 @@ function secs(ms: number) {
 
 // ------------------------------------------------------------------ 첫 화면
 
+export interface HubView {
+  people: Record<string, { nickname: string; status: string; roomCode: string; roomName: string }>;
+  rooms: Record<string, { code: string; name: string; host: string; phase: string; count: number; max: number; players: string[] }>;
+}
+
+const STATUS_LABEL: Record<string, string> = { lobby: "로비", room: "방에서 대기", game: "게임 중", away: "잠깐 끊김" };
+
+/** 로비: 접속자 목록 + 방 목록 + 방 만들기 */
+export function hubScreen(h: HubView, me: string, busy: boolean) {
+  const people = Object.values(h.people).sort((a, b) => (a.nickname === me ? -1 : b.nickname === me ? 1 : a.nickname.localeCompare(b.nickname)));
+  const rooms = Object.values(h.rooms).sort((a, b) => Number(b.players.includes(me)) - Number(a.players.includes(me)) || a.name.localeCompare(b.name));
+  const peopleHtml = people.length
+    ? people
+        .map(
+          (p) => `<li class="person ${p.nickname === me ? "mine" : ""}"><span class="st st-${p.status}"></span><b>${esc(p.nickname)}</b>${
+            p.nickname === me ? '<span class="me">나</span>' : ""
+          }<span class="st-label">${STATUS_LABEL[p.status] ?? p.status}${p.roomName ? ` · ${esc(p.roomName)}` : ""}</span></li>`,
+        )
+        .join("")
+    : '<li class="empty">아직 아무도 없어요</li>';
+  const roomsHtml = rooms.length
+    ? rooms
+        .map((r) => {
+          const mine = r.players.includes(me);
+          const inGame = r.phase !== "lobby";
+          const full = r.count >= r.max;
+          const btn = mine
+            ? `<button class="primary" data-action="hubJoin" data-code="${r.code}" ${busy ? "disabled" : ""}>돌아가기</button>`
+            : `<button data-action="hubJoin" data-code="${r.code}" ${busy || inGame || full ? "disabled" : ""}>${inGame ? "게임 중" : full ? "가득 참" : "들어가기"}</button>`;
+          return `<li class="room-item ${mine ? "mine" : ""}">
+            <div class="room-main"><b>${esc(r.name)}</b> <span class="tag">${r.code}</span>
+              <div class="room-sub">${r.count}/${r.max}명 · ${inGame ? "게임 중" : "대기 중"} · ${esc(r.players.join(", "))}</div></div>
+            ${btn}</li>`;
+        })
+        .join("")
+    : '<li class="empty">열린 방이 없어요. 하나 만들어 보세요!</li>';
+  return `
+  <div class="hub">
+    <section class="panel hub-rooms">
+      <div class="hub-head"><h2>방 목록</h2><span class="hub-me">${esc(me)} <button class="link" data-action="changeName">닉네임 바꾸기</button></span></div>
+      <div class="row create-row">
+        <input id="roomName" maxlength="16" placeholder="방 이름 (비우면 자동)" autocomplete="off" />
+        <button class="primary" data-action="hubCreate" ${busy ? "disabled" : ""}>방 만들기</button>
+      </div>
+      <ul class="room-list">${roomsHtml}</ul>
+      <div class="row code-row"><input id="code" class="code-input" maxlength="4" placeholder="코드" autocomplete="off" autocapitalize="characters" /><button data-action="join" ${busy ? "disabled" : ""}>코드로 입장</button></div>
+    </section>
+    <section class="panel hub-people">
+      <h3>접속 중 ${people.length}명</h3>
+      <ul class="people">${peopleHtml}</ul>
+    </section>
+  </div>`;
+}
+
 export function homeScreen(opts: { nickname: string; code: string; busy: boolean; fromLink: boolean }) {
   return `
   <div class="panel home">
@@ -107,8 +162,9 @@ export function homeScreen(opts: { nickname: string; code: string; busy: boolean
         ? `<p class="joining">방 <b>${esc(opts.code)}</b>에 들어갑니다</p>
            <button class="primary big" data-action="join" ${opts.busy ? "disabled" : ""}>입장</button>
            <button class="link" data-action="forgetLink">다른 방 / 새 방</button>`
-        : `<button class="primary big" data-action="create" ${opts.busy ? "disabled" : ""}>방 만들기</button>
-           <div class="or">또는 방 코드로 입장</div>
+        : `<button class="primary big" data-action="enterHub" ${opts.busy ? "disabled" : ""}>입장하기</button>
+           <p class="hint">닉네임이 곧 아이디예요. 같은 닉네임으로 들어오면 원래 자리로 돌아가요.</p>
+           <div class="or">또는 방 코드로 바로 입장</div>
            <div class="row">
              <input id="code" class="code-input" maxlength="4" value="${esc(opts.code)}" placeholder="ABCD" autocomplete="off" autocapitalize="characters" />
              <button data-action="join" ${opts.busy ? "disabled" : ""}>입장</button>
@@ -150,6 +206,7 @@ export function lobbyScreen(s: StateView, ctx: ViewCtx) {
   <div class="lobby">
     <section class="panel">
       <div class="code-box">
+        <div class="room-name">${esc(s.name)}</div>
         <div class="label">방 코드</div>
         <div class="code">${esc(s.code)}</div>
         <input class="share" readonly value="${esc(ctx.shareUrl)}" data-action="selectShare" />

@@ -330,3 +330,30 @@ body[data-phase="practice"] .banner { bottom: auto; top: 140px; }
 @media (max-aspect-ratio: 1/1) {
   .practice-card.compact { top: auto; bottom: 200px; }
 }
+
+/* ---- 로비 (방 목록 + 접속자) */
+.hub { display: flex; gap: 12px; width: 100%; max-width: 980px; margin: 0 auto; align-items: flex-start; }
+.hub .panel { max-width: none; }
+.hub-rooms { flex: 2; }
+.hub-people { flex: 1; }
+@media (max-aspect-ratio: 1/1) { .hub { flex-direction: column; } .hub .panel { width: 100%; } }
+.hub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hub-head h2 { margin: 0; }
+.hub-me { font-weight: 700; font-size: 14px; }
+.create-row input, .code-row input { flex: 1; font: inherit; padding: 10px 12px; border: 2px solid #dcdde8; border-radius: 12px; min-width: 0; }
+.code-row input { letter-spacing: 4px; text-transform: uppercase; }
+.room-list, .people { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.room-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #f3f3f8; border-radius: 12px; }
+.room-item.mine { background: #fff4d6; }
+.room-main { flex: 1; min-width: 0; }
+.room-sub { font-size: 13px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px; }
+.person.mine { background: #eef4ff; }
+.st { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.st-lobby { background: #2ec27e; }
+.st-room { background: #3d8bff; }
+.st-game { background: #ffb020; }
+.st-away { background: #b9bbd0; }
+.st-label { margin-left: auto; font-size: 12px; color: #777; }
+.empty { color: #999; text-align: center; padding: 12px; }
+.room-name { width: 100%; font-size: 20px; font-weight: 900; }
