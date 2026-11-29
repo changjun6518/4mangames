@@ -878,19 +878,23 @@ export class PartyScene {
         (this.phase === "playing" || this.phase === "practice") &&
         this.localInput.speed > 0 &&
         !a.stun &&
-        !["fell", "sawed", "crushed", "out", "boom", "frozen", "windup", "finish"].includes(a.flag);
+        // 돌진/넉백처럼 서버가 빠르게 움직이는 동안은 예측하지 않고 서버를 그대로 따라감 (앞뒤로 튀는 것 방지)
+        !["fell", "sawed", "crushed", "out", "boom", "frozen", "windup", "finish", "dash"].includes(a.flag);
       if (canPredict) {
-        if (!obj.pred) obj.pred = { x: a.x, z: a.z };
+        if (!obj.pred) obj.pred = { x: obj.group.position.x, z: obj.group.position.z };
         let vx = this.localInput.x * this.localInput.speed;
         let vz = this.localInput.z * this.localInput.speed;
+        // 돌진은 위치를 예측하지 않음 (기울기만 바로 보여 줌). 서버 돌진이 오면 위에서 예측을 끔
         if (nowMs < obj.localDashUntil) {
-          vx = obj.localDashDir.x * 12;
-          vz = obj.localDashDir.z * 12;
+          vx *= 0.3;
+          vz *= 0.3;
         }
         obj.pred.x += vx * dt;
         obj.pred.z += vz * dt;
         const moving = Math.hypot(vx, vz) > 0.1;
-        const k = 1 - Math.exp(-dt * (moving ? 4 : 9));
+        // 서버와 많이 벌어지면(밀려남 등) 빨리 따라잡음
+        const err = Math.hypot(a.x - obj.pred.x, a.z - obj.pred.z);
+        const k = 1 - Math.exp(-dt * (err > 0.8 ? 14 : moving ? 4 : 9));
         obj.pred.x += (a.x - obj.pred.x) * k;
         obj.pred.z += (a.z - obj.pred.z) * k;
         if (Math.hypot(a.x - obj.pred.x, a.z - obj.pred.z) > 2.5) obj.pred = { x: a.x, z: a.z };
