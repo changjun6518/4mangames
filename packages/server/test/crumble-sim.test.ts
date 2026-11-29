@@ -20,7 +20,7 @@ test("봇 4명 무너지는 바닥: 한 명 남으면 끝", () => {
     let s = seed;
     Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     try {
-      const g = new Crumble({ state, players: ids, bots: ids, now: () => now });
+      const g = new Crumble({ state, players: ids, bots: ids, now: () => now, sendTo: () => {} });
       g.setup();
       g.start();
       let n = 0;

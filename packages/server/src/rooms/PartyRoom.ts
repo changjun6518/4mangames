@@ -77,6 +77,14 @@ export class PartyRoom extends Room<PartyState> {
         this.minigame.onInput(client.sessionId, { type: "action", kind: msg?.kind === "b" ? "b" : "a" });
       }
     });
+    this.onMessage("vote", (client, msg: ClientMessages["vote"]) => {
+      if (this.state.phase === "playing" && this.minigame && typeof msg?.target === "string") {
+        this.minigame.onInput(client.sessionId, { type: "vote", target: msg.target });
+      }
+    });
+    this.onMessage("askSecret", (client) => {
+      if (this.state.phase !== "lobby" && this.minigame) this.minigame.onInput(client.sessionId, { type: "askSecret" });
+    });
     this.onMessage("addBot", (client) => this.handleAddBot(client));
     this.onMessage("removeBot", (client, msg: ClientMessages["removeBot"]) => this.handleRemoveBot(client, msg));
     this.onMessage("backToLobby", (client) => this.handleBackToLobby(client));
@@ -269,6 +277,7 @@ export class PartyRoom extends Room<PartyState> {
       solo,
       trio,
       now: () => Date.now(),
+      sendTo: (id, type, msg) => this.clients.find((c) => c.sessionId === id)?.send(type, msg),
     });
     this.state.gameId = gameId;
     this.state.doubleRound = this.state.settings.doubleLast && this.state.round === this.state.totalRounds;

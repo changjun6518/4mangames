@@ -18,7 +18,7 @@ function run(seed: number) {
   let s = seed;
   Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   try {
-    const g = new Sumo({ state, players: ids, bots: ids, now: () => now });
+    const g = new Sumo({ state, players: ids, bots: ids, now: () => now, sendTo: () => {} });
     g.setup();
     g.start();
     let hits = 0;

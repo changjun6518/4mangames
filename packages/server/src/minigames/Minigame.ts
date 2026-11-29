@@ -19,6 +19,8 @@ export interface MinigameContext {
   trio?: string[];
   /** 서버 시각(ms) */
   now(): number;
+  /** 한 사람에게만 메시지 보내기 (비밀 지시 등). 봇이면 무시됨 */
+  sendTo(playerId: string, type: string, msg: unknown): void;
 }
 
 export type MinigameInput =
@@ -27,7 +29,11 @@ export type MinigameInput =
   /** 조이스틱 방향, 길이 0~1 */
   | { type: "move"; x: number; z: number }
   /** 버튼: a = 첫째(점프/돌진), b = 둘째(방어) */
-  | { type: "action"; kind: "a" | "b" };
+  | { type: "action"; kind: "a" | "b" }
+  /** 투표 */
+  | { type: "vote"; target: string }
+  /** 비밀 지시 다시 받기 */
+  | { type: "askSecret" };
 
 export abstract class Minigame {
   abstract readonly id: string;

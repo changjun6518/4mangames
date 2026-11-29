@@ -1,7 +1,7 @@
 // three.js 장면: 고정 경기장 카메라, 원형 무대, 색만 다른 캐릭터 4명, 미니게임 물건과 연출.
 // 서버 상태를 그리기만 합니다. 위치는 서버 값으로 부드럽게 따라갑니다(보간).
 import * as THREE from "three";
-import { ARENA_RADIUS, DODGE, parseDodgeKind } from "@party/shared";
+import { ARENA_RADIUS, DODGE, FAKE, FAKE_PADS, parseDodgeKind } from "@party/shared";
 import { DodgeView } from "./games/dodge-view.ts";
 import { CrumbleView } from "./games/crumble-view.ts";
 import { SumoView } from "./games/sumo-view.ts";
@@ -162,6 +162,7 @@ export class PartyScene {
   private stage = new THREE.Group();
   private dodge: DodgeView | null = null;
   private crumble: CrumbleView | null = null;
+  private pads: THREE.Group | null = null;
   private sumo: SumoView | null = null;
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
@@ -224,6 +225,30 @@ export class PartyScene {
     this.phase = phase;
     this.mode = mode;
     this.gameId = gameId;
+  }
+
+  /** 가짜 찾기: 색 발판 4개 */
+  setPads(on: boolean) {
+    if (on && !this.pads) {
+      this.pads = new THREE.Group();
+      for (const p of FAKE_PADS) {
+        const pad = new THREE.Mesh(
+          new THREE.CylinderGeometry(FAKE.padRadius, FAKE.padRadius, 0.12, 32),
+          new THREE.MeshStandardMaterial({ color: p.hex, emissive: p.hex, emissiveIntensity: 0.25 }),
+        );
+        pad.position.set(p.x, 0.06, p.z);
+        this.pads.add(pad);
+      }
+      this.scene.add(this.pads);
+    } else if (!on && this.pads) {
+      this.scene.remove(this.pads);
+      this.pads.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        (m.material as THREE.Material | undefined)?.dispose?.();
+      });
+      this.pads = null;
+    }
   }
 
   /** 무너지는 바닥: 켜기/끄기와 타일 상태 */

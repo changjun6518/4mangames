@@ -20,7 +20,7 @@ test("봇 4명 왕관 쟁탈전: 왕관이 여러 번 주인을 바꾸고 끝남
     let s = seed;
     Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     try {
-      const g = new CrownGrab({ state, players: ids, bots: ids, now: () => now });
+      const g = new CrownGrab({ state, players: ids, bots: ids, now: () => now, sendTo: () => {} });
       g.setup();
       g.start();
       let holder = "";

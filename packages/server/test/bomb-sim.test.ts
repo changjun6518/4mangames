@@ -20,7 +20,7 @@ test("봇 4명 폭탄 돌리기: 폭탄이 오가고 한 명 남으면 끝", () 
     let s = seed;
     Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     try {
-      const g = new BombPass({ state, players: ids, bots: ids, now: () => now });
+      const g = new BombPass({ state, players: ids, bots: ids, now: () => now, sendTo: () => {} });
       g.setup();
       g.start();
       let n = 0;

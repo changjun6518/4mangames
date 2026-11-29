@@ -1,5 +1,7 @@
 // 화면별 HTML. 버튼은 data-action 속성으로 main.ts의 이벤트 위임에 연결됩니다.
 import {
+  FAKE_PADS,
+  type FakeReveal,
   MAX_PLAYERS,
   MINIGAMES,
   MODE_LABEL,
@@ -58,6 +60,8 @@ export interface StateView {
 
 export interface ViewCtx {
   me: string;
+  /** 가짜 찾기 비밀 지시 */
+  secret?: { role: "normal" | "fake"; color?: number } | null;
   /** 현재 단계 남은 시간(ms) */
   remainingMs: number;
   shareUrl: string;
@@ -264,6 +268,7 @@ export function playingScreen(s: StateView, ctx: ViewCtx) {
   if (s.gameId === "sumo") return sumoHud(s, ctx);
   if (s.gameId === "crown") return crownHud(s, ctx);
   if (s.gameId === "bomb") return bombHud(s, ctx);
+  if (s.gameId === "fake") return fakeHud(s, ctx);
   if (s.gameId === "dodge" || s.gameId === "crumble") return dodgeHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
 }
@@ -278,6 +283,72 @@ function scoreChips(s: StateView, me: string, unit: string) {
         )}<b>${p.value}${unit}</b></div>`,
     )
     .join("");
+}
+
+function secretCard(ctx: ViewCtx, big: boolean) {
+  const sc = ctx.secret;
+  if (!sc) return `<div class="secret ${big ? "big" : ""}">비밀 지시를 받는 중…</div>`;
+  if (sc.role === "fake") {
+    return `<div class="secret fake ${big ? "big" : ""}"><b>당신은 가짜!</b>${
+      big ? "<p>색깔을 몰라요. 다른 사람들을 따라다니며 들키지 마세요!</p>" : ""
+    }</div>`;
+  }
+  const pad = FAKE_PADS[sc.color ?? 0];
+  return `<div class="secret ${big ? "big" : ""}" style="border-color:${pad.hex}"><b style="color:${pad.hex}">${pad.name} 발판</b>${
+    big ? "<p>끝날 때 이 발판 위에 서 있어야 해요. 너무 티 내면 가짜가 따라와요!</p>" : ""
+  }</div>`;
+}
+
+function fakeHud(s: StateView, ctx: ViewCtx) {
+  // 서버 시각 = phaseEndsAt - remainingMs. gameT0에는 지금 단계가 끝나는 서버 시각이 들어 있음
+  const serverNow = s.phaseEndsAt - ctx.remainingMs;
+  const left = Math.max(0, Math.ceil((s.gameT0 - serverNow) / 1000));
+  const players = orderedPlayers(s);
+  if (s.cue === "brief") {
+    return `<div class="game-hud fake"><div class="center-card">${secretCard(ctx, true)}<div class="hint">${left}초 뒤 시작</div></div></div>`;
+  }
+  if (s.cue === "move") {
+    return `<div class="game-hud fake"><div class="hud-top"><div class="timer">${left}</div>${secretCard(ctx, false)}</div></div>`;
+  }
+  if (s.cue === "vote") {
+    const iVoted = s.players[ctx.me]?.flag === "voted";
+    const buttons = players
+      .filter((p) => p.id !== ctx.me)
+      .map(
+        (p) => `<button class="vote-btn" data-action="vote" data-id="${p.id}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(p.nickname)}${
+          p.flag === "voted" ? ' <span class="tag">투표함</span>' : ""
+        }</button>`,
+      )
+      .join("");
+    return `<div class="game-hud fake vote"><div class="panel center vote-panel">
+      <h2>누가 가짜일까?</h2>${secretCard(ctx, false)}
+      <div class="vote-list">${buttons}</div>
+      <p class="hint">${iVoted ? "투표했어요. 바꾸려면 다시 누르세요." : "가짜 같은 사람을 누르세요."} ${left}초</p>
+    </div></div>`;
+  }
+  // 결과 공개
+  let info: FakeReveal | null = null;
+  try {
+    info = JSON.parse(s.gameData) as FakeReveal;
+  } catch {
+    info = null;
+  }
+  if (!info) return `<div class="game-hud fake"></div>`;
+  const fake = s.players[info.fake];
+  const pad = FAKE_PADS[info.color];
+  const tally = players
+    .map((p) => {
+      const n = Object.values(info!.votes).filter((t) => t === p.id).length;
+      return `<div class="tally ${p.id === info!.fake ? "is-fake" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(p.nickname)} <b>${n}표</b>${
+        p.id === info!.fake ? " 🎭" : ""
+      }</div>`;
+    })
+    .join("");
+  return `<div class="game-hud fake"><div class="panel center vote-panel">
+    <h2>${info.caught ? "가짜를 잡았다!" : "가짜가 빠져나갔다!"}</h2>
+    <p>가짜는 <b>${esc(fake?.nickname ?? "?")}</b>, 정답 발판은 <b style="color:${pad.hex}">${pad.name}</b></p>
+    ${tally}
+  </div></div>`;
 }
 
 function bombHud(s: StateView, ctx: ViewCtx) {
@@ -389,7 +460,7 @@ export function roundResultScreen(s: StateView, ctx: ViewCtx) {
   const rows = players
     .map(
       (p) =>
-        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "dodge" || s.gameId === "crumble" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "fake" ? (s.gameData.includes(`"fake":"${p.id}"`) ? "가짜 🎭" : "진짜") : s.gameId === "dodge" || s.gameId === "crumble" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
     )
     .join("");
   const last = s.round >= s.totalRounds;

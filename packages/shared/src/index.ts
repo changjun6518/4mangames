@@ -88,6 +88,16 @@ export const MINIGAMES: MinigameInfo[] = [
     valueUnit: "초",
   },
   {
+    id: "fake",
+    name: "가짜 찾기",
+    mode: "ffa",
+    description: "한 명만 몰래 가짜예요! 진짜들은 비밀 색깔 발판을 받고, 가짜는 색을 몰라요. 15초 동안 움직인 뒤 가짜를 투표로 찾아내세요. 가짜는 들키지 않으면 승리!",
+    howTo: "방향키/WASD 이동, 투표는 화면의 이름을 눌러서",
+    controls: "joystick",
+    minPlayers: 3,
+    valueUnit: "",
+  },
+  {
     id: "crown",
     name: "왕관 쟁탈전",
     mode: "ffa",
@@ -137,6 +147,10 @@ export interface ClientMessages {
   move: { x: number; z: number };
   /** 버튼. kind "a" = 첫째 버튼(점프/돌진), "b" = 둘째 버튼(방어) */
   action: { kind?: "a" | "b" };
+  /** 가짜 찾기: 투표 (target = 플레이어 id) */
+  vote: { target: string };
+  /** 재접속 등으로 비밀 지시를 다시 받고 싶을 때 */
+  askSecret: Record<string, never>;
   addBot: Record<string, never>;
   removeBot: { id: string };
   backToLobby: Record<string, never>;
@@ -147,6 +161,8 @@ export interface ClientMessages {
 export interface ServerMessages {
   pong: { t: number; server: number };
   error: { message: string };
+  /** 가짜 찾기: 나에게만 보이는 지시 */
+  secret: { role: "normal" | "fake"; color?: number };
 }
 
 export interface JoinOptions {
@@ -165,4 +181,5 @@ export function normalizeCode(raw: string): string {
 
 export * from "./dodge.ts";
 export * from "./crumble.ts";
+export * from "./fake.ts";
 export * from "./sumo.ts";

@@ -250,3 +250,24 @@ input[type="checkbox"] { width: 20px; height: 20px; }
 .bomb .banner { top: auto; bottom: 22%; font-size: 18px; }
 .banner.pulse { animation: pulse 0.25s infinite alternate; }
 @keyframes pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.08); } }
+
+/* ---- 가짜 찾기 */
+.secret { background: rgba(20, 22, 45, 0.75); border: 3px solid #fff; border-radius: 14px; padding: 6px 12px; font-size: 16px; }
+.secret b { font-size: 18px; }
+.secret.fake { border-color: #a66bff; }
+.secret.fake b { color: #c9a4ff; }
+.secret.big { padding: 18px 22px; text-align: center; max-width: 420px; }
+.secret.big b { font-size: 34px; display: block; }
+.secret.big p { font-size: 16px; margin: 8px 0 0; color: #fff; }
+.center-card { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); text-align: center; }
+.center-card .hint { color: #fff; margin-top: 10px; }
+.fake.vote, .fake .vote-panel { pointer-events: auto; }
+/* 투표 창은 아래쪽에 작게: 다들 어디 서 있는지 보면서 투표 */
+.vote-panel { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(96vw, 640px); color: #1b1f3b; padding: 10px 14px; }
+.vote-panel h2 { font-size: 20px; margin: 0 0 6px; }
+.vote-panel .secret { color: #fff; display: inline-block; margin-bottom: 8px; }
+.vote-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; justify-content: center; }
+.vote-list .vote-btn { flex: 1 1 140px; }
+.vote-btn { display: flex; align-items: center; gap: 8px; justify-content: center; font-size: 18px; padding: 12px; }
+.tally { display: inline-flex; align-items: center; gap: 6px; justify-content: center; padding: 4px 10px; font-size: 16px; }
+.tally.is-fake { background: #f1e6ff; border-radius: 10px; font-weight: 800; }

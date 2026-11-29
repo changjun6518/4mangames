@@ -19,7 +19,7 @@ test("봇 4명 굴러온다!: 끝까지 돌고 적당히 버팀", () => {
     let s = seed;
     Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     try {
-      const g = new Dodge({ state, players: ids, bots: ids, now: () => now });
+      const g = new Dodge({ state, players: ids, bots: ids, now: () => now, sendTo: () => {} });
       g.setup();
       g.start();
       while (now - 1_000_000 < g.durationMs && !g.isFinished()) {

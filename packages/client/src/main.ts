@@ -45,6 +45,10 @@ const controls = new TouchControls({
   onAction: (kind) => room?.send("action", { kind }),
 });
 let lastCueSeq = -1;
+// 가짜 찾기: 나에게만 온 비밀 지시
+let secret: { role: "normal" | "fake"; color?: number } | null = null;
+let secretRound = -1;
+let askedSecret = false;
 // 디버그용: 콘솔에서 __party.state로 현재 상태 확인
 (window as unknown as { __party: object }).__party = {
   get state() {
@@ -144,6 +148,7 @@ function render() {
 
   const s = state;
   const ctx: ViewCtx = {
+    secret: secretRound === s.round ? secret : null,
     me: room.sessionId,
     remainingMs: s.phaseEndsAt ? s.phaseEndsAt - clock.now() : 0,
     shareUrl: `${location.origin}/r/${s.code}`,
@@ -173,6 +178,11 @@ function render() {
   );
   scene.setItems(s.items ?? {});
   scene.setDodge(inGame && s.gameId === "dodge");
+  scene.setPads(inGame && s.gameId === "fake");
+  if (s.gameId === "fake" && s.phase === "playing" && secretRound !== s.round && !askedSecret) {
+    askedSecret = true;
+    room.send("askSecret", {});
+  }
   scene.setCrumble(inGame && s.gameId === "crumble", s.gameData);
   scene.setSumo(inGame && s.gameId === "sumo");
   controls.setCooldown("a", (s.gameId === "sumo" || s.gameId === "crown") && (s.players[ctx.me]?.react ?? 0) > 0);
@@ -197,7 +207,9 @@ function render() {
     if (s.cue === "flash") navigator.vibrate?.(30);
     lastCueSeq = s.cueSeq;
   }
-  controls.setMode(s.phase === "playing" && info ? info.controls : "none");
+  controls.setMode(
+    s.phase === "playing" && info && !(s.gameId === "fake" && s.cue !== "move") ? info.controls : "none",
+  );
 
   document.body.dataset.phase = s.phase;
   switch (s.phase) {
@@ -235,6 +247,12 @@ function attachRoom(r: Room) {
     render();
   });
   r.onMessage("error", (msg: { message: string }) => toast(msg.message));
+  r.onMessage("secret", (msg: { role: "normal" | "fake"; color?: number }) => {
+    secret = msg;
+    secretRound = state?.round ?? -1;
+    askedSecret = false;
+    render();
+  });
   r.onLeave((code) => void handleDrop(r, code));
 }
 
@@ -452,6 +470,8 @@ app.addEventListener("click", (e) => {
       return send(r, "start", {});
     case "backToLobby":
       return send(r, "backToLobby", {});
+    case "vote":
+      return send(r, "vote", { target: el.dataset.id! });
   }
 });
 
