@@ -13,24 +13,70 @@ const list = document.getElementById("chat-lines")!;
 const form = document.getElementById("chat-form") as HTMLFormElement;
 const input = document.getElementById("chat-input") as HTMLInputElement;
 const toggle = document.getElementById("chat-toggle")!;
+const toast = document.getElementById("chat-toast")!;
 
 let current: Room | null = null;
 let me = "";
 let unread = 0;
 let open = !matchMedia("(pointer: coarse)").matches; // PC는 펼친 채로, 폰은 접어서 시작
+/** 게임 중: 작은 말풍선 버튼으로 접어 두고, 새 메시지는 잠깐 떴다 사라짐 */
+let inGame = false;
+/** 게임 밖에서 쓰던 펼침 상태 (게임 끝나면 되돌림) */
+let openOutside = open;
 
 function paintToggle() {
   box.classList.toggle("open", open);
-  toggle.textContent = open ? "💬 채팅 접기" : unread ? `💬 채팅 (${unread})` : "💬 채팅";
+  box.classList.toggle("ingame", inGame);
+  if (inGame) toggle.innerHTML = open ? "✕" : `💬${unread ? `<span class="badge">${Math.min(unread, 9)}</span>` : ""}`;
+  else toggle.textContent = open ? "💬 채팅 접기" : unread ? `💬 채팅 (${unread})` : "💬 채팅";
+}
+
+function setOpen(v: boolean, focus = false) {
+  open = v;
+  if (open) {
+    unread = 0;
+    toast.innerHTML = "";
+  }
+  paintToggle();
+  if (open) list.scrollTop = list.scrollHeight;
+  if (open && focus) input.focus();
+  if (!open && document.activeElement === input) input.blur();
+}
+
+/** 게임 중이면 채팅을 작은 버튼으로 */
+export function setChatInGame(v: boolean) {
+  if (v === inGame) return;
+  if (v) {
+    openOutside = open;
+    open = false;
+  } else {
+    open = openOutside;
+    toast.innerHTML = "";
+  }
+  inGame = v;
+  if (document.activeElement === input) input.blur();
+  paintToggle();
+}
+
+// PC: 게임 중 Enter = 채팅 열고 입력, Esc = 닫기
+window.addEventListener("keydown", (e) => {
+  if (box.hidden || !inGame) return;
+  if (e.key === "Enter" && document.activeElement !== input) {
+    e.preventDefault();
+    setOpen(true, true);
+  } else if (e.key === "Escape" && open) setOpen(false);
+});
+
+function showToast(line: Line) {
+  const li = document.createElement("li");
+  li.innerHTML = `<b>${esc(line.from)}</b> ${esc(line.text)}`;
+  toast.appendChild(li);
+  while (toast.children.length > 3) toast.firstChild?.remove();
+  setTimeout(() => li.remove(), 4500);
 }
 paintToggle();
 
-toggle.addEventListener("click", () => {
-  open = !open;
-  if (open) unread = 0;
-  paintToggle();
-  if (open) list.scrollTop = list.scrollHeight;
-});
+toggle.addEventListener("click", () => setOpen(!open, inGame));
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -38,6 +84,8 @@ form.addEventListener("submit", (e) => {
   if (!text || !current) return;
   current.send("chat", { text });
   input.value = "";
+  // 게임 중에는 보내고 나면 바로 접어서 조작으로 돌아가기
+  if (inGame) setOpen(false);
 });
 
 function esc(s: string) {
@@ -57,8 +105,10 @@ function add(line: Line, quiet = false) {
   while (list.children.length > 60) list.firstChild?.remove();
   list.scrollTop = list.scrollHeight;
   if (!open && !quiet && !line.system) {
-    unread++;
+    // 내가 보낸 건 안 읽은 수에 안 셈 (게임 중엔 보냈다는 확인으로 잠깐 띄움)
+    if (line.from !== me) unread++;
     paintToggle();
+    if (inGame) showToast(line);
   }
 }
 

@@ -6,7 +6,7 @@ import { TouchControls } from "./controls.ts";
 import { sfx } from "./sfx.ts";
 import { Music } from "./music.ts";
 import { redirectOutOfInAppBrowser } from "./inapp.ts";
-import { bindChat, showChat } from "./chat.ts";
+import { bindChat, setChatInGame, showChat } from "./chat.ts";
 import {
   ServerClock,
   clearSession,
@@ -411,7 +411,9 @@ function render() {
   paintReadyBtn(s, ctx.me);
   paintGameMenu(s, ctx.me);
   // 채팅은 대기실과 최종 결과 화면에서만 (게임 중엔 가리지 않게)
-  showChat(s.phase === "lobby" || s.phase === "final");
+  // 채팅은 언제나. 게임 중에는 작은 말풍선 버튼으로 접힘
+  showChat(true);
+  setChatInGame(inGame);
   document.body.dataset.phase = s.phase;
   switch (s.phase) {
     case "lobby":

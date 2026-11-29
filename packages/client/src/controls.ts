@@ -153,6 +153,9 @@ export class TouchControls {
   private key(e: KeyboardEvent, down: boolean) {
     if ((e.target as HTMLElement)?.tagName === "INPUT") return;
     const k = e.code;
+    // 채팅 등 글자 입력 중이면 조작으로 받지 않음 (떼는 건 받아서 눌림 상태가 남지 않게)
+    const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea");
+    if (typing && down) return;
     const dirKey = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k);
     // 방향키는 게임 밖에서도 눌림 상태를 기억 (카운트다운 중에 미리 누르기)
     if (dirKey) {
