@@ -510,7 +510,8 @@ function sumoHud(s: StateView, ctx: ViewCtx) {
     )
     .join("");
   let banner = "";
-  if (me?.flag === "fell") banner = '<div class="banner bad">풍덩! 관전 중</div>';
+  if (me?.flag === "falling") banner = '<div class="banner bad">으아아 떨어진다…!</div>';
+  else if (me?.flag === "fell") banner = '<div class="banner bad">풍덩! 관전 중</div>';
   else if (me?.stun) banner = '<div class="banner bad">으악!</div>';
   return `
   <div class="game-hud sumo">
@@ -533,7 +534,8 @@ function dodgeHud(s: StateView, ctx: ViewCtx) {
     )
     .join("");
   let banner = "";
-  if (me?.flag === "sawed") banner = `<div class="banner bad">톱날에 닿았어요! ${me.value}초 버팀</div>`;
+  if (me?.flag === "falling") banner = '<div class="banner bad">으아아 떨어진다…!</div>';
+  else if (me?.flag === "sawed") banner = `<div class="banner bad">톱날에 닿았어요! ${me.value}초 버팀</div>`;
   else if (me?.flag === "fell") banner = `<div class="banner bad">떨어졌어요! ${me.value}초 버팀</div>`;
   else if (me?.stun) banner = '<div class="banner bad">쾅!</div>';
   else if (s.gameId === "crumble" && s.phaseEndsAt && ctx.remainingMs > 39000) banner = '<div class="banner neutral">밟은 타일은 금이 가고, 두 번째로 밟으면 무너져요!</div>';

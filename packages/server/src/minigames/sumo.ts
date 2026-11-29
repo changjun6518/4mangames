@@ -34,6 +34,9 @@ const PARRY_STUN_MS = 650;
 const CLASH_KNOCK = 7;
 const GRAVITY = 26;
 const OUT_Y = -5;
+/** 떨어지는 동안은 천천히 (물에 닿을 때까지 약 2초 보이게). 물(y=-5)에 닿는 순간 탈락 */
+const FALL_GRAVITY = 2.4;
+
 const R = PLAYER_RADIUS;
 
 interface Fighter {
@@ -172,7 +175,7 @@ export class Sumo extends Minigame {
       const stunned = now < f.stunnedUntil;
 
       if (f.falling) {
-        f.vy -= GRAVITY * dt;
+        f.vy -= FALL_GRAVITY * dt;
         f.y += f.vy * dt;
         f.x += f.vx * dt * 0.5;
         f.z += f.vz * dt * 0.5;
@@ -332,7 +335,7 @@ export class Sumo extends Minigame {
       p.z = f.z;
       p.rot = f.rot;
       p.stun = now < f.stunnedUntil;
-      p.flag = f.out || f.falling ? "fell" : now < f.dashUntil ? "dash" : now < f.blockUntil ? "block" : "";
+      p.flag = f.out ? "fell" : f.falling ? "falling" : now < f.dashUntil ? "dash" : now < f.blockUntil ? "block" : "";
       p.value = f.kos;
       // 쿨타임 표시: react = 돌진 남은 쿨타임(10ms 단위), 0이면 준비됨
       p.react = Math.max(0, Math.ceil((f.dashReadyAt - now) / 10));

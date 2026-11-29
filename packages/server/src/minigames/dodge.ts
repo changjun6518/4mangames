@@ -26,7 +26,10 @@ const SPAWN_END = 650;
 const BOULDER_KNOCK = 6.5;
 const LOG_KNOCK = 5;
 const STUN_MS = 500;
-const OUT_Y = -6;
+const OUT_Y = -5;
+/** 떨어지는 동안은 천천히 (물에 닿을 때까지 약 2초 보이게). 물(y=-5)에 닿는 순간 탈락 */
+const FALL_GRAVITY = 2.4;
+
 const R = PLAYER_RADIUS;
 const HW = DODGE.width / 2;
 
@@ -222,7 +225,7 @@ export class Dodge extends Minigame {
       }
       // 흐르는 바닥이 뒤로 끌고 감 (공중에서도 조금)
       if (!r.falling) r.z += conv * dt * (r.grounded ? 1 : 0.7);
-      r.vy -= GRAVITY * dt;
+      r.vy -= (r.falling ? FALL_GRAVITY : GRAVITY) * dt;
       r.y += r.vy * dt;
       const onField = Math.abs(r.x) <= HW + R * 0.3 && r.z >= DODGE.front - R * 0.3 && r.z <= DODGE.back + R * 0.3;
       if (!r.falling && onField && r.y <= 0 && r.y > -0.6) {
@@ -347,7 +350,7 @@ export class Dodge extends Minigame {
       p.z = r.z;
       p.rot = r.rot;
       p.stun = now < r.stunnedUntil;
-      p.flag = r.sawed ? "sawed" : r.out || r.falling ? "fell" : "";
+      p.flag = r.sawed ? "sawed" : r.out ? "fell" : r.falling ? "falling" : "";
       p.value = Math.floor((r.out ? r.outAt : now - this.t0) / 1000);
     }
     for (const o of this.obs) {

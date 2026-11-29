@@ -186,7 +186,8 @@ function playSounds(s: StateView, me: string, remainingMs: number) {
     if (p.flag === "block" && prevMe.flag !== "block") sfx.shield();
     if (p.flag !== prevMe.flag) {
       if (p.flag === "crushed" || p.flag === "sawed") sfx.crush();
-      else if (p.flag === "fell") sfx.out();
+      else if (p.flag === "falling") sfx.out();
+      else if (p.flag === "fell") sfx.boom();
       else if (p.flag === "finish") sfx.finish();
       else if (p.flag === "early") sfx.out();
     }

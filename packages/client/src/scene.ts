@@ -450,6 +450,8 @@ export class PartyScene {
       obj.mat.color.set(a.color);
       obj.mat.opacity = a.connected ? 1 : 0.35;
       obj.mat.transparent = !a.connected;
+      // 물에 풍덩 (떨어지다가 탈락 판정된 순간)
+      if (a.flag === "fell" && obj.data && obj.data.flag === "falling") this.splash(a.x, a.z);
       if (a.value > obj.lastValue) obj.hop = 1;
       obj.lastValue = a.value;
       obj.data = a;
@@ -752,6 +754,24 @@ export class PartyScene {
     this.shake = Math.max(this.shake, 0.35);
   }
 
+  /** 물에 빠질 때 물보라 */
+  private splash(x: number, z: number) {
+    for (const [r, life, grow] of [[0.6, 0.6, 3], [0.3, 0.45, 1.8]] as const) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(r, r + 0.25, 24),
+        new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x, -4.9, z);
+      this.scene.add(ring);
+      this.effects.push({ obj: ring, age: 0, life, grow });
+    }
+    const drop = new THREE.Mesh(this.boomGeo, new THREE.MeshBasicMaterial({ color: "#bfe6ff", transparent: true, opacity: 0.8 }));
+    drop.position.set(x, -4.6, z);
+    this.scene.add(drop);
+    this.effects.push({ obj: drop, age: 0, life: 0.4, grow: 1.2 });
+  }
+
   /** 점프/착지 먼지 (발밑에 퍼지는 하얀 고리) */
   private dust(x: number, z: number) {
     const ring = new THREE.Mesh(
@@ -879,7 +899,7 @@ export class PartyScene {
         this.localInput.speed > 0 &&
         !a.stun &&
         // 돌진/넉백처럼 서버가 빠르게 움직이는 동안은 예측하지 않고 서버를 그대로 따라감 (앞뒤로 튀는 것 방지)
-        !["fell", "sawed", "crushed", "out", "boom", "frozen", "windup", "finish", "dash"].includes(a.flag);
+        !["fell", "falling", "sawed", "crushed", "out", "boom", "frozen", "windup", "finish", "dash"].includes(a.flag);
       if (canPredict) {
         if (!obj.pred) obj.pred = { x: obj.group.position.x, z: obj.group.position.z };
         let vx = this.localInput.x * this.localInput.speed;
@@ -946,7 +966,9 @@ export class PartyScene {
       const sq = obj.squash * Math.cos(obj.squash * 9) + stretch;
       const crushed = a.flag === "crushed" || a.flag === "sawed";
       obj.body.scale.set(crushed ? 1.6 : 1 + sq * 0.6, crushed ? 0.18 : 1 - sq, crushed ? 1.6 : 1 + sq * 0.6);
-      obj.group.visible = !(a.flag === "fell" && obj.group.position.y < -5.5);
+      obj.group.visible = !(a.flag === "fell" && obj.group.position.y < -4.6);
+      // 떨어지는 중: 버둥버둥
+      if (a.flag === "falling") obj.body.rotation.x = Math.sin(t * 18) * 0.4;
       // 달릴 때 발 동동
       const moving = this.mode === "arena" && Math.abs(tx - prevX) + Math.abs(tz - obj.group.position.z) > 0.03;
       const step = moving && obj.group.position.y < 0.1 ? Math.sin(t * 22) * 0.14 : 0;

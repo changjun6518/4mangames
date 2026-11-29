@@ -20,7 +20,10 @@ const CLASH_KNOCK = 6;
 const AUTO_START_MS = 20000;
 const AUTO_EVERY_MS = 450;
 const GRAVITY = 26;
-const OUT_Y = -6;
+const OUT_Y = -5;
+/** 떨어지는 동안은 천천히 (물에 닿을 때까지 약 2초 보이게). 물(y=-5)에 닿는 순간 탈락 */
+const FALL_GRAVITY = 2.4;
+
 const R = PLAYER_RADIUS;
 
 interface F {
@@ -183,7 +186,7 @@ export class Crumble extends Minigame {
     for (const f of this.f) {
       if (f.out) continue;
       if (f.falling) {
-        f.vy -= GRAVITY * dt;
+        f.vy -= FALL_GRAVITY * dt;
         f.y += f.vy * dt;
         f.x += f.vx * dt * 0.4;
         f.z += f.vz * dt * 0.4;
@@ -318,7 +321,7 @@ export class Crumble extends Minigame {
       p.z = f.z;
       p.rot = f.rot;
       p.stun = now < f.stunnedUntil;
-      p.flag = f.out || f.falling ? "fell" : now < f.dashUntil ? "dash" : "";
+      p.flag = f.out ? "fell" : f.falling ? "falling" : now < f.dashUntil ? "dash" : "";
       p.value = Math.floor((f.out ? f.outAt : now - this.t0) / 1000);
       p.react = Math.max(0, Math.ceil((f.dashReadyAt - now) / 10));
     }
