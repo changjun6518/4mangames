@@ -1,7 +1,7 @@
 // three.js 장면: 고정 경기장 카메라, 원형 무대, 색만 다른 캐릭터 4명, 미니게임 물건과 연출.
 // 서버 상태를 그리기만 합니다. 위치는 서버 값으로 부드럽게 따라갑니다(보간).
 import * as THREE from "three";
-import { ARENA_RADIUS, DODGE, FAKE, FAKE_PADS, parseDodgeKind } from "@party/shared";
+import { ARENA_RADIUS, DODGE, FAKE, FAKE_PADS, PLAYER_RADIUS, parseDodgeKind } from "@party/shared";
 import { DodgeView } from "./games/dodge-view.ts";
 import { CrumbleView } from "./games/crumble-view.ts";
 import { SumoView } from "./games/sumo-view.ts";
@@ -933,6 +933,20 @@ export class PartyScene {
         obj.pred.x += (tgtX - obj.pred.x) * k;
         obj.pred.z += (tgtZ - obj.pred.z) * k;
         if (Math.hypot(a.x - obj.pred.x, a.z - obj.pred.z) > 2.5) obj.pred = { x: a.x, z: a.z };
+        // 다른 캐릭터와 부딪히면 화면에서도 뚫고 지나가지 않게 밀어냄 (서버와 같은 반지름)
+        for (const other of this.actors.values()) {
+          if (other === obj || !other.data) continue;
+          if (["fell", "falling", "sawed", "crushed", "out", "boom"].includes(other.data.flag)) continue;
+          if (Math.abs(other.group.position.y - obj.group.position.y) > 1) continue;
+          const dx = obj.pred.x - other.group.position.x;
+          const dz = obj.pred.z - other.group.position.z;
+          const d = Math.hypot(dx, dz);
+          const min = PLAYER_RADIUS * 2;
+          if (d < min && d > 1e-4) {
+            obj.pred.x = other.group.position.x + (dx / d) * min;
+            obj.pred.z = other.group.position.z + (dz / d) * min;
+          }
+        }
       } else {
         obj.pred = null;
         obj.srv = null;
