@@ -56,6 +56,9 @@ interface ActorObj {
   shield: THREE.Mesh;
   crown: THREE.Group;
   bombHat: THREE.Group;
+  snowHat: THREE.Mesh;
+  ice: THREE.Mesh;
+  windT: number;
   data: SceneActor;
 }
 
@@ -163,6 +166,8 @@ export class PartyScene {
   private dodge: DodgeView | null = null;
   private crumble: CrumbleView | null = null;
   private pads: THREE.Group | null = null;
+  private snowField: THREE.Group | null = null;
+  private flakes: THREE.Points | null = null;
   private sumo: SumoView | null = null;
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
@@ -225,6 +230,50 @@ export class PartyScene {
     this.phase = phase;
     this.mode = mode;
     this.gameId = gameId;
+  }
+
+  /** 눈싸움: 눈밭과 떨어지는 눈 */
+  setSnow(on: boolean) {
+    if (on && !this.snowField) {
+      const g = new THREE.Group();
+      const field = new THREE.Mesh(
+        new THREE.CircleGeometry(ARENA_RADIUS - 0.05, 48),
+        new THREE.MeshStandardMaterial({ color: "#f4fbff", roughness: 1 }),
+      );
+      field.rotation.x = -Math.PI / 2;
+      field.position.y = 0.01;
+      g.add(field);
+      // 눈더미 몇 개 (장식)
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.5 + (i % 3) * 0.2, 12, 8), new THREE.MeshStandardMaterial({ color: "#ffffff" }));
+        m.scale.y = 0.45;
+        m.position.set(Math.sin(a) * (ARENA_RADIUS + 0.6), 0, Math.cos(a) * (ARENA_RADIUS + 0.6));
+        g.add(m);
+      }
+      const n = 400;
+      const pos = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * 30;
+        pos[i * 3 + 1] = Math.random() * 14;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * 30;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      this.flakes = new THREE.Points(geo, new THREE.PointsMaterial({ color: "#ffffff", size: 0.12 }));
+      g.add(this.flakes);
+      this.snowField = g;
+      this.scene.add(g);
+    } else if (!on && this.snowField) {
+      this.scene.remove(this.snowField);
+      this.snowField.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        (m.material as THREE.Material | undefined)?.dispose?.();
+      });
+      this.snowField = null;
+      this.flakes = null;
+    }
   }
 
   /** 가짜 찾기: 색 발판 4개 */
@@ -297,6 +346,16 @@ export class PartyScene {
       this.explosion(x + (Math.random() - 0.5) * 1.5, z);
       return;
     }
+    if (kind === "freeze" || kind === "ko" || kind === "splat") {
+      const color = kind === "splat" ? "#ffffff" : "#9be7ff";
+      const puff = new THREE.Mesh(this.boomGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
+      puff.position.set(x, 0.8, z);
+      this.scene.add(puff);
+      this.effects.push({ obj: puff, age: 0, life: kind === "ko" ? 0.6 : 0.35, grow: kind === "ko" ? 2.4 : 1.2 });
+      if (kind !== "splat") this.shake = Math.max(this.shake, kind === "ko" ? 0.8 : 0.4);
+      return;
+    }
+    if (kind === "windup" || kind === "throw") return;
     if (kind === "boom") {
       this.explosion(x, z);
       this.explosion(x + 0.6, z - 0.4);
@@ -387,7 +446,8 @@ export class PartyScene {
       if (items[id]) continue;
       // 폭탄이 땅에 닿아 사라지면 폭발
       if (obj.data.kind === "bomb" && obj.mesh.position.y < 1.5) this.explosion(obj.target.x, obj.target.z);
-      else if (obj.data.kind !== "bomb" && !DODGE_KINDS.test(obj.data.kind)) this.sparkle(obj.mesh.position);
+      else if (obj.data.kind === "proj") this.sparkle(obj.mesh.position);
+      else if (obj.data.kind !== "bomb" && obj.data.kind !== "snow" && !DODGE_KINDS.test(obj.data.kind)) this.sparkle(obj.mesh.position);
       this.scene.remove(obj.mesh);
       this.scene.remove(obj.marker);
       this.items.delete(id);
@@ -448,6 +508,20 @@ export class PartyScene {
     bombHat.add(spark);
     bombHat.visible = false;
     group.add(bombHat);
+    // 머리 위 눈덩이 (눈싸움) + 얼음 덩어리
+    const snowHat = new THREE.Mesh(
+      new THREE.SphereGeometry(0.4, 18, 14),
+      new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#9fd8ff", emissiveIntensity: 0.15, roughness: 0.8 }),
+    );
+    snowHat.visible = false;
+    group.add(snowHat);
+    const ice = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 1.7, 1.15),
+      new THREE.MeshStandardMaterial({ color: "#9be7ff", transparent: true, opacity: 0.45, roughness: 0.1, metalness: 0.1 }),
+    );
+    ice.position.y = 0.8;
+    ice.visible = false;
+    group.add(ice);
     // 머리 위 왕관
     const crown = this.makeCrown();
     crown.position.y = 1.55;
@@ -508,6 +582,9 @@ export class PartyScene {
       shield,
       crown,
       bombHat,
+      snowHat,
+      ice,
+      windT: 0,
       data: null as unknown as SceneActor,
     };
   }
@@ -544,6 +621,23 @@ export class PartyScene {
       );
       beam.position.y = 3;
       g.add(beam);
+      mesh = g;
+    } else if (it.kind === "snow" || it.kind === "proj") {
+      const g = new THREE.Group();
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(it.kind === "snow" ? 0.45 : 0.45, 18, 14),
+        new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#bfe6ff", emissiveIntensity: it.kind === "proj" ? 0.6 : 0.2, roughness: 0.8 }),
+      );
+      g.add(ball);
+      if (it.kind === "snow") {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.55, 0.7, 24),
+          new THREE.MeshBasicMaterial({ color: "#7fd4ff", transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = -0.45;
+        g.add(ring);
+      }
       mesh = g;
     } else if (DODGE_KINDS.test(it.kind)) {
       mesh = makeDodgeObstacle(it.kind);
@@ -690,6 +784,16 @@ export class PartyScene {
     if (this.sumo) this.sumo.update(this.gameTime, dt, t);
     if (this.dodge) this.dodge.update(this.gameTime, t);
     if (this.crumble) this.crumble.update(dt, t);
+    if (this.flakes) {
+      const arr = this.flakes.geometry.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i < arr.count; i++) {
+        let y = arr.getY(i) - dt * 1.6;
+        if (y < 0) y += 14;
+        arr.setY(i, y);
+        arr.setX(i, arr.getX(i) + Math.sin(t + i) * dt * 0.2);
+      }
+      arr.needsUpdate = true;
+    }
     this.stage.visible = !((this.dodge || this.sumo || this.crumble) && this.mode === "arena");
 
     // 하늘: 번개 게임은 폭풍
@@ -765,6 +869,22 @@ export class PartyScene {
       obj.shield.visible = a.flag === "block";
       obj.crown.visible = a.role === "crown";
       obj.bombHat.visible = a.role === "bomb";
+      // 눈싸움: 들고 있는 눈덩이, 원기옥(머리 위로 커짐), 얼음, 아웃
+      obj.snowHat.visible = a.role === "snow";
+      if (a.flag === "windup") obj.windT = Math.min(1, obj.windT + dt / 0.4);
+      else obj.windT = Math.max(0, obj.windT - dt * 6);
+      if (obj.snowHat.visible) {
+        obj.snowHat.position.y = obj.body.position.y + 0.95 + obj.windT * 0.9;
+        obj.snowHat.scale.setScalar(1 + obj.windT * 1.2 + Math.sin(t * 30) * 0.04 * obj.windT);
+        (obj.snowHat.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.15 + obj.windT * 1.2;
+      }
+      obj.ice.visible = a.flag === "frozen";
+      if (obj.ice.visible) obj.ice.rotation.y = Math.sin(t * 2) * 0.05;
+      if (a.flag === "out") {
+        obj.mat.transparent = true;
+        obj.mat.opacity = 0.35;
+        obj.body.rotation.z = 1.4;
+      }
       if (obj.bombHat.visible) {
         obj.bombHat.position.y = obj.body.position.y + 0.95;
         // 심지 깜빡임: 곧 터지면 빠르게
@@ -797,6 +917,12 @@ export class PartyScene {
     for (const it of this.items.values()) {
       const prevZ = it.mesh.position.z;
       it.mesh.position.lerp(it.target, follow);
+      if (it.data.kind === "snow" || it.data.kind === "proj") {
+        it.marker.visible = false;
+        if (it.data.kind === "snow") (it.mesh.children[0] as THREE.Object3D).position.y = Math.sin(t * 3 + it.mesh.position.x) * 0.08;
+        else it.mesh.position.copy(it.target); // 빠르니까 보간 없이
+        continue;
+      }
       if (DODGE_KINDS.test(it.data.kind)) {
         // 굴러오는 장애물: 앞으로 구르는 회전
         const { type } = parseDodgeKind(it.data.kind);

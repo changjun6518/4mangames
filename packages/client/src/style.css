@@ -280,3 +280,8 @@ input[type="checkbox"] { width: 20px; height: 20px; }
 }
 .act-btn.jump, .act-btn.dash { width: 112px; height: 112px; font-size: 22px; }
 .act-btn.guard { right: max(150px, calc(env(safe-area-inset-right) + 128px)); width: 90px; height: 90px; }
+
+/* ---- 눈싸움 */
+.snow .banner { top: auto; bottom: 24%; font-size: 18px; }
+.hp { color: #9be7ff; letter-spacing: 1px; }
+.hp .lost { opacity: 0.25; }

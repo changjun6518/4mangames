@@ -103,6 +103,17 @@ export const MINIGAMES: MinigameInfo[] = [
     valueUnit: "",
   },
   {
+    id: "snow",
+    name: "눈싸움",
+    mode: "ffa",
+    description: "맵에 생기는 큰 눈덩이를 주워 원기옥처럼 던지세요! 맞으면 1.5초 얼음(그동안 무적), 3번 맞으면 아웃. 맞히면 1점, 막타는 3점.",
+    howTo: "방향키/WASD 이동(조준), 스페이스 던지기 (폰: 끌기 + 던지기 버튼)",
+    controls: "joystick+button",
+    minPlayers: 2,
+    valueUnit: "점",
+    actionLabel: "던지기",
+  },
+  {
     id: "crown",
     name: "왕관 쟁탈전",
     mode: "ffa",

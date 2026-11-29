@@ -270,6 +270,7 @@ export function playingScreen(s: StateView, ctx: ViewCtx) {
   if (s.gameId === "crown") return crownHud(s, ctx);
   if (s.gameId === "bomb") return bombHud(s, ctx);
   if (s.gameId === "fake") return fakeHud(s, ctx);
+  if (s.gameId === "snow") return snowHud(s, ctx);
   if (s.gameId === "dodge" || s.gameId === "crumble") return dodgeHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
 }
@@ -284,6 +285,33 @@ function scoreChips(s: StateView, me: string, unit: string) {
         )}<b>${p.value}${unit}</b></div>`,
     )
     .join("");
+}
+
+function snowHud(s: StateView, ctx: ViewCtx) {
+  const me = s.players[ctx.me];
+  const chips = orderedPlayers(s)
+    .sort((a, b) => b.value - a.value)
+    .map((p) => {
+      const hearts = p.flag === "out" ? '<span class="bad">아웃</span>' : `<span class="hp">${"❄".repeat(Math.max(0, p.react))}<span class="lost">${"❄".repeat(Math.max(0, 3 - p.react))}</span></span>`;
+      return `<div class="chip ${p.id === ctx.me ? "mine" : ""} ${p.flag === "out" ? "stunned" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(
+        p.nickname,
+      )} ${hearts}<b>${p.value}점</b></div>`;
+    })
+    .join("");
+  let banner = "";
+  if (me?.flag === "out") banner = '<div class="banner bad">아웃! 관전 중</div>';
+  else if (me?.flag === "frozen") banner = '<div class="banner neutral">꽁꽁! 1.5초 얼음 (무적)</div>';
+  else if (me?.flag === "windup") banner = '<div class="banner good">원기옥!!</div>';
+  else if (me?.role === "snow") banner = '<div class="banner good">조준하고 던지기!</div>';
+  else banner = '<div class="banner neutral">눈덩이를 주워!</div>';
+  return `
+  <div class="game-hud snow">
+    <div class="hud-top">
+      <div class="timer">${secs(ctx.remainingMs)}</div>
+      <div class="chips">${chips}</div>
+    </div>
+    ${banner}
+  </div>`;
 }
 
 function secretCard(ctx: ViewCtx, big: boolean) {
@@ -461,7 +489,7 @@ export function roundResultScreen(s: StateView, ctx: ViewCtx) {
   const rows = players
     .map(
       (p) =>
-        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "fake" ? (s.gameData.includes(`"fake":"${p.id}"`) ? "가짜 🎭" : "진짜") : s.gameId === "dodge" || s.gameId === "crumble" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "snow" ? `${p.value}점${p.flag === "out" ? " (아웃)" : ""}` : s.gameId === "fake" ? (s.gameData.includes(`"fake":"${p.id}"`) ? "가짜 🎭" : "진짜") : s.gameId === "dodge" || s.gameId === "crumble" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
     )
     .join("");
   const last = s.round >= s.totalRounds;

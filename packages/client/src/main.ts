@@ -187,6 +187,7 @@ function render() {
   scene.setItems(s.items ?? {});
   scene.setDodge(inGame && s.gameId === "dodge");
   scene.setPads(inGame && s.gameId === "fake");
+  scene.setSnow(inGame && s.gameId === "snow");
   if (s.gameId === "fake" && s.phase === "playing" && secretRound !== s.round && !askedSecret) {
     askedSecret = true;
     room.send("askSecret", {});
@@ -203,7 +204,11 @@ function render() {
         scene.impact(kind, Number(ex), Number(ez));
         if (kind === "grab") sfx.coin();
         else if (kind === "smash" || kind === "boom") sfx.boom();
-        else if (kind === "pass") sfx.whoosh();
+        else if (kind === "pass" || kind === "throw") sfx.whoosh();
+        else if (kind === "windup") sfx.charge();
+        else if (kind === "freeze") sfx.freeze();
+        else if (kind === "ko") sfx.out();
+        else if (kind === "splat") sfx.land();
         else if (kind === "newbomb") sfx.tick();
         else if (kind === "saw") sfx.crush();
         else if (kind === "thud") sfx.land();
