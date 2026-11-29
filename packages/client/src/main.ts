@@ -1,7 +1,7 @@
 // 클라이언트는 입력을 보내고 그리기만 합니다. 게임 판단은 전부 서버.
 import "./style.css";
 import type { Room } from "colyseus.js";
-import { CODE_LENGTH, PLAYER_COLORS, getMinigameInfo, normalizeCode, sanitizeNickname } from "@party/shared";
+import { CODE_LENGTH, RECONNECT_SECONDS, PLAYER_COLORS, getMinigameInfo, normalizeCode, sanitizeNickname } from "@party/shared";
 import { TouchControls } from "./controls.ts";
 import { sfx } from "./sfx.ts";
 import { Music } from "./music.ts";
@@ -300,52 +300,88 @@ async function handleDrop(r: Room, code: number) {
     room = null;
     state = null;
     if (code === 1000 || code >= 4000) {
-      if (code === 4010) toast("다른 기기나 브라우저에서 같은 닉네임으로 들어왔어요");
+      if (code === 4011) toast("다른 기기나 브라우저에서 같은 닉네임으로 들어왔어요");
       clearSession();
       render();
       return;
     }
-    reconnecting = "잠시만 기다려 주세요";
-    render();
-    // 포기한 시도가 늦게 성공하면 그걸로 복귀
-    let adopted = false;
-    onLateReconnect((late) => {
-      if (room || adopted) {
-        late.connection.close();
-        return;
-      }
-      adopted = true;
-      reconnecting = null;
-      attachRoom(late);
-      toast("다시 연결됐어요");
-    });
-    const again = await reconnectLoop(
-      token,
-      (left) => {
-        if (adopted) return;
-        reconnecting = `다시 연결하는 중… (${left}초 동안 자리를 지켜 둬요)`;
-        render();
-      },
-      () => adopted,
-    );
-    onLateReconnect(null);
-    if (adopted) return;
+    const again = await recover(r.roomId, token);
     reconnecting = null;
     if (again) {
       attachRoom(again);
       toast("다시 연결됐어요");
       return;
     }
-    // 자리 유지 시간이 지났으면, 로비인 경우 같은 닉네임으로 다시 입장 시도
-    try {
-      attachRoom(await rejoinRoom(r.roomId, { nickname: localStorage.getItem(NICK_KEY) ?? "" }));
-      toast("방에 다시 들어왔어요");
-    } catch {
-      clearSession();
-      toast("연결이 끊겼어요");
-      render();
-    }
+    clearSession();
+    toast("연결이 끊겼어요");
+    render();
   }
+}
+
+let wakeRecover: (() => void) | null = null;
+
+/**
+ * 원래 자리로 복귀. 재접속 토큰을 먼저 써 보고, 안 되면 바로 같은 닉네임으로 그 방에 다시 들어감.
+ * (같은 닉네임이면 서버가 원래 자리로 돌려줌. 서버가 아직 이전 연결을 살아 있다고 봐도 됨)
+ */
+async function recover(roomId: string, token: string): Promise<Room | null> {
+  const nickname = localStorage.getItem(NICK_KEY) ?? "";
+  const until = Date.now() + RECONNECT_SECONDS * 1000;
+  let late: Room | null = null;
+  onLateReconnect((r) => {
+    if (room || late) r.connection.close();
+    else {
+      late = r;
+      wakeRecover?.();
+    }
+  });
+  try {
+    let n = 0;
+    while (Date.now() < until) {
+      if (late) return late;
+      reconnecting = n === 0 ? "다시 연결하는 중…" : `다시 연결하는 중… (${n + 1}번째 시도)`;
+      render();
+      try {
+        return await reconnect(token);
+      } catch {
+        /* 다음 방법 */
+      }
+      if (late) return late;
+      if (nickname) {
+        try {
+          return await withTimeout(rejoinRoom(roomId, { nickname }), 6000);
+        } catch (e) {
+          // 방이 아예 없어졌으면 그만
+          if (/not found|찾을 수/i.test(errMsg(e))) return null;
+        }
+      }
+      n++;
+      await new Promise<void>((res) => {
+        wakeRecover = res;
+        setTimeout(res, 1500);
+      });
+      wakeRecover = null;
+    }
+    return late;
+  } finally {
+    onLateReconnect(null);
+  }
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
 }
 
 // 다른 앱(카톡 등)에 갔다가 돌아왔을 때: 연결이 죽어 있으면 바로 다시 연결
@@ -354,6 +390,7 @@ function checkConnection() {
   if (document.visibilityState !== "visible") return;
   if (reconnecting) {
     wakeReconnect();
+    wakeRecover?.();
     return;
   }
   const r = room;
@@ -362,9 +399,12 @@ function checkConnection() {
     const saved = loadSession();
     if (saved && !busy) {
       busy = true;
-      reconnect(saved.token)
-        .then((again) => attachRoom(again))
-        .catch(() => undefined)
+      recover(saved.roomId, saved.token)
+        .then((again) => {
+          reconnecting = null;
+          if (again) attachRoom(again);
+          else clearSession();
+        })
         .finally(() => {
           busy = false;
           render();
@@ -589,17 +629,14 @@ document.addEventListener(
   if (redirectOutOfInAppBrowser()) return;
   const saved = loadSession();
   if (saved && (!linkCode || saved.roomId === linkCode)) {
-    reconnecting = "이전 방으로 돌아가는 중";
-    render();
-    try {
-      const r = await reconnect(saved.token);
-      reconnecting = null;
+    // 페이지가 새로 열렸어도(폰이 탭을 정리한 경우 등) 원래 자리로 복귀
+    const r = await recover(saved.roomId, saved.token);
+    reconnecting = null;
+    if (r) {
       attachRoom(r);
       return;
-    } catch {
-      clearSession();
     }
-    reconnecting = null;
+    clearSession();
   }
   render();
 })();

@@ -104,26 +104,17 @@ export class PartyRoom extends Room<PartyState> {
   }
 
   onJoin(client: Client, options: JoinOptions) {
-    let nickname = sanitizeNickname(options?.nickname);
+    const nickname = sanitizeNickname(options?.nickname);
     // 같은 닉네임이 이미 있으면 같은 사람으로 보고 그 자리로 복귀 (점수, 방장 그대로).
-    // 단, 로비에서 그 사람이 지금 접속해 있으면 다른 사람일 가능성이 커서 이름 뒤에 숫자를 붙여 새로 입장
+    // 이전 연결이 아직 살아 있는 것처럼 보여도(폰이 백그라운드에서 돌아온 직후 등) 새 연결이 자리를 가져감
     const same = [...this.state.players.values()].find((p) => !p.isBot && p.nickname === nickname);
-    if (same && same.connected && this.state.phase === "lobby") {
-      const taken = new Set([...this.state.players.values()].map((p) => p.nickname));
-      for (let n = 2; n < 100; n++) {
-        const cand = `${nickname.slice(0, 10 - String(n).length)}${n}`;
-        if (!taken.has(cand)) {
-          nickname = cand;
-          break;
-        }
-      }
-    } else if (same) {
+    if (same) {
       const oldSid = same.sid;
       this.sid2pid.delete(oldSid);
       this.pending.get(oldSid)?.reject(new Error("taken over"));
       this.pending.delete(oldSid);
       const oldClient = this.clients.find((c) => c.sessionId === oldSid);
-      if (oldClient && oldClient !== client) oldClient.leave(4010);
+      if (oldClient && oldClient !== client) oldClient.leave(4011);
       same.sid = client.sessionId;
       same.connected = true;
       this.sid2pid.set(client.sessionId, same.id);
@@ -148,6 +139,7 @@ export class PartyRoom extends Room<PartyState> {
   }
 
   async onLeave(client: Client, consented: boolean) {
+    console.log(`[room ${this.roomId}] 연결 끊김 ${client.sessionId} consented=${consented}`);
     const id = this.sid2pid.get(client.sessionId);
     const p = id ? this.state.players.get(id) : undefined;
     // 같은 닉네임으로 이미 다른 연결이 자리를 가져갔으면 무시
@@ -161,8 +153,9 @@ export class PartyRoom extends Room<PartyState> {
         p.connected = true;
         console.log(`[room ${this.roomId}] 재접속: ${p.nickname}`);
         return;
-      } catch {
+      } catch (e) {
         // 시간 안에 안 돌아왔거나, 같은 닉네임으로 다른 곳에서 들어옴
+        console.log(`[room ${this.roomId}] 재접속 대기 끝: ${p.nickname} (${e instanceof Error ? e.message : String(e)})`);
       } finally {
         this.pending.delete(client.sessionId);
       }
