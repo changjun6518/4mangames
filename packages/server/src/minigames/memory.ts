@@ -43,8 +43,9 @@ export class MemoryQuiz extends Minigame {
     this.qs = makeMemoryQuestions(this.seed);
     const n = this.ctx.players.length;
     this.w = this.ctx.players.map((id, i) => {
-      const x = (i - (n - 1) / 2) * 1.4;
-      return { id, x, z: 2.5, vx: 0, vz: 0, inX: 0, inZ: 0, rot: Math.PI };
+      // 가운데 흰 줄 위에 세로로 줄 세움 (처음엔 아무 답도 아닌 상태)
+      const z = (i - (n - 1) / 2) * 1.1;
+      return { id, x: 0, z, vx: 0, vz: 0, inX: 0, inZ: 0, rot: Math.PI };
     });
     for (const id of this.ctx.players) this.correct[id] = 0;
     this.sync();

@@ -73,9 +73,11 @@ export class Crumble extends Minigame {
       [1, 1],
       [1, -1],
       [-1, 1],
+      [0, -1],
+      [0, 1],
     ];
     this.f = this.ctx.players.map((id, i) => {
-      const [sx, sz] = spots[i % 4];
+      const [sx, sz] = spots[i % spots.length];
       const x = sx * CRUMBLE.size * 2.5;
       const z = sz * CRUMBLE.size * 2.5;
       return {

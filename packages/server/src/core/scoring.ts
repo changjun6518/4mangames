@@ -2,6 +2,12 @@
 // 점수 환산은 전부 여기서 합니다. 배점을 바꿀 때는 이 파일만 고칩니다.
 
 export const FFA_POINTS = [5, 3, 2, 1];
+/** 인원수별 개인전 배점 (4명 이하는 위 표) */
+export function ffaPoints(n: number): number[] {
+  if (n >= 6) return [7, 5, 3, 2, 1, 0];
+  if (n === 5) return [6, 4, 3, 2, 1];
+  return FFA_POINTS;
+}
 export const TEAM_POINTS = { win: 4, lose: 1, draw: 2 };
 export const SOLO_POINTS = {
   soloWin: { solo: 7, trio: 1 },
@@ -23,8 +29,9 @@ export function pointsForRound(result: RoundResult, double = false): Record<stri
 
   if (result.kind === "ffa") {
     let place = 0; // 0부터. 공동 순위 뒤는 인원수만큼 건너뜀 (1,1,3,4)
+    const table = ffaPoints(result.ranking.flat().length);
     for (const group of result.ranking) {
-      const pts = FFA_POINTS[place] ?? 0;
+      const pts = table[place] ?? 0;
       for (const id of group) out[id] = pts * mul;
       place += group.length;
     }

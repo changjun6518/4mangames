@@ -149,7 +149,7 @@ export class PartyRoom extends Room<PartyState> {
       return;
     }
     if (this.state.phase !== "lobby") throw new Error("이미 게임이 진행 중인 방입니다");
-    if (this.state.players.size >= MAX_PLAYERS) throw new Error("방이 가득 찼습니다 (최대 4명)");
+    if (this.state.players.size >= MAX_PLAYERS) throw new Error(`방이 가득 찼습니다 (최대 ${MAX_PLAYERS}명)`);
 
     const p = new Player();
     p.id = client.sessionId;

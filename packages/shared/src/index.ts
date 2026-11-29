@@ -2,7 +2,7 @@
 // 게임 로직은 여기 두지 않습니다(서버 전용).
 
 export const ROOM_NAME = "party";
-export const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 6;
 export const ROUND_OPTIONS = [5, 10, 15] as const;
 /** 연결이 끊겨도 자리를 지켜 주는 시간(초). 카톡으로 링크 공유하고 돌아오는 정도는 버팀 */
 export const RECONNECT_SECONDS = 120;

@@ -155,7 +155,7 @@ export function homeScreen(opts: { nickname: string; code: string; busy: boolean
   return `
   <div class="panel home">
     <h1>파티 게임</h1>
-    <p class="sub">친구 4명이 폰으로 같이 하는 미니게임</p>
+    <p class="sub">친구 2~6명이 폰으로 같이 하는 미니게임</p>
     <label class="field">닉네임
       <input id="nickname" maxlength="10" value="${esc(opts.nickname)}" placeholder="10자 이내" autocomplete="off" />
     </label>

@@ -446,3 +446,9 @@ body:has(#chat:not([hidden]).open) #app { padding-bottom: 290px; }
 @keyframes toastFade { 0% { opacity: 0; transform: translateY(4px); } 8%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 /* 게임 중엔 #app 아래 여백 필요 없음 */
 body:has(#chat.ingame) #app { padding-bottom: 0 !important; }
+/* 6명까지: 점수 칩이 오른쪽 위 메뉴(소리/나가기)를 덮지 않게, 폰에선 칩을 작게 */
+.hud-top { padding-right: max(84px, calc(env(safe-area-inset-right) + 74px)); }
+@media (max-width: 480px) {
+  .chip { font-size: 12px; padding: 4px 8px; gap: 4px; }
+  .chips { gap: 4px; }
+}
