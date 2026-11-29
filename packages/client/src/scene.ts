@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { ARENA_RADIUS, DODGE, parseDodgeKind } from "@party/shared";
 import { DodgeView } from "./games/dodge-view.ts";
+import { CrumbleView } from "./games/crumble-view.ts";
 import { SumoView } from "./games/sumo-view.ts";
 
 export interface SceneActor {
@@ -20,8 +21,10 @@ export interface SceneActor {
   rot: number;
   stun: boolean;
   flag: string;
-  /** "crown" = 왕관을 쓰고 있음 */
+  /** "crown" = 왕관을 쓰고 있음, "bomb" = 폭탄을 들고 있음 */
   role: string;
+  /** 폭탄 돌리기: 1이면 곧 터짐 */
+  react: number;
   isMe: boolean;
 }
 
@@ -52,6 +55,7 @@ interface ActorObj {
   feet: THREE.Mesh[];
   shield: THREE.Mesh;
   crown: THREE.Group;
+  bombHat: THREE.Group;
   data: SceneActor;
 }
 
@@ -157,6 +161,7 @@ export class PartyScene {
   private hemi: THREE.HemisphereLight;
   private stage = new THREE.Group();
   private dodge: DodgeView | null = null;
+  private crumble: CrumbleView | null = null;
   private sumo: SumoView | null = null;
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
@@ -221,6 +226,19 @@ export class PartyScene {
     this.gameId = gameId;
   }
 
+  /** 무너지는 바닥: 켜기/끄기와 타일 상태 */
+  setCrumble(on: boolean, tiles: string) {
+    if (on && !this.crumble) {
+      this.crumble = new CrumbleView();
+      this.scene.add(this.crumble.group);
+    } else if (!on && this.crumble) {
+      this.scene.remove(this.crumble.group);
+      this.crumble.dispose();
+      this.crumble = null;
+    }
+    this.crumble?.setState(tiles);
+  }
+
   /** 굴러온다! 바닥 켜기/끄기 */
   setDodge(on: boolean) {
     if (on && !this.dodge) {
@@ -252,6 +270,12 @@ export class PartyScene {
       // 장애물이 톱날에 박살: 폭발 두 번 + 흔들림
       this.explosion(x, z);
       this.explosion(x + (Math.random() - 0.5) * 1.5, z);
+      return;
+    }
+    if (kind === "boom") {
+      this.explosion(x, z);
+      this.explosion(x + 0.6, z - 0.4);
+      this.shake = Math.max(this.shake, 0.9);
       return;
     }
     if (kind === "thud") {
@@ -387,6 +411,18 @@ export class PartyScene {
     shield.visible = false;
     body.add(shield);
     shield.position.set(0, 0, 0.05);
+    // 머리 위 폭탄
+    const bombHat = new THREE.Group();
+    const bombBall = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), new THREE.MeshStandardMaterial({ color: "#222", roughness: 0.4 }));
+    bombHat.add(bombBall);
+    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 6), new THREE.MeshStandardMaterial({ color: "#8b5a2b" }));
+    fuse.position.y = 0.42;
+    bombHat.add(fuse);
+    const spark = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: "#ffcc22" }));
+    spark.position.y = 0.58;
+    bombHat.add(spark);
+    bombHat.visible = false;
+    group.add(bombHat);
     // 머리 위 왕관
     const crown = this.makeCrown();
     crown.position.y = 1.55;
@@ -446,6 +482,7 @@ export class PartyScene {
       feet,
       shield,
       crown,
+      bombHat,
       data: null as unknown as SceneActor,
     };
   }
@@ -572,6 +609,11 @@ export class PartyScene {
 
   private cameraTarget() {
     const portrait = window.innerWidth < window.innerHeight;
+    if (this.mode === "arena" && this.crumble) {
+      return portrait
+        ? { pos: new THREE.Vector3(0, 24, 13), look: new THREE.Vector3(0, 0, 1) }
+        : { pos: new THREE.Vector3(0, 15.5, 9.5), look: new THREE.Vector3(0, 0, 1) };
+    }
     if (this.mode === "arena" && this.dodge) {
       // 굴러온다!: 플레이어 뒤에서 앞쪽(장애물 오는 쪽)을 봄
       return portrait
@@ -622,7 +664,8 @@ export class PartyScene {
 
     if (this.sumo) this.sumo.update(this.gameTime, dt, t);
     if (this.dodge) this.dodge.update(this.gameTime, t);
-    this.stage.visible = !((this.dodge || this.sumo) && this.mode === "arena");
+    if (this.crumble) this.crumble.update(dt, t);
+    this.stage.visible = !((this.dodge || this.sumo || this.crumble) && this.mode === "arena");
 
     // 하늘: 번개 게임은 폭풍
     const storm = false;
@@ -696,6 +739,17 @@ export class PartyScene {
       // 방어: 방패 + 웅크림, 돌진: 앞으로 기울임
       obj.shield.visible = a.flag === "block";
       obj.crown.visible = a.role === "crown";
+      obj.bombHat.visible = a.role === "bomb";
+      if (obj.bombHat.visible) {
+        obj.bombHat.position.y = obj.body.position.y + 0.95;
+        // 심지 깜빡임: 곧 터지면 빠르게
+        const spark = obj.bombHat.children[2] as THREE.Mesh;
+        spark.visible = Math.sin(t * (a.react ? 40 : 10)) > 0;
+        obj.bombHat.scale.setScalar(1 + (a.react ? Math.abs(Math.sin(t * 20)) * 0.15 : 0));
+      }
+      // 폭탄에 탈락: 까맣게 그을림
+      obj.mat.emissive.set(a.flag === "boom" ? "#000000" : "#000000");
+      if (a.flag === "boom") obj.mat.color.set("#333333");
       if (obj.crown.visible) {
         obj.crown.position.y = obj.body.position.y + 0.85;
         obj.crown.rotation.y += dt * 1.5;

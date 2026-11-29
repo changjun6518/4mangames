@@ -245,3 +245,8 @@ input[type="checkbox"] { width: 20px; height: 20px; }
 .inapp-guide { position: fixed; inset: 0; z-index: 50; background: rgba(20, 22, 45, 0.85); display: flex; padding: 16px; }
 .inapp-guide p { line-height: 1.5; }
 .inapp-guide .link { display: block; margin-top: 12px; color: #3d8bff; }
+
+/* ---- 폭탄 돌리기 */
+.bomb .banner { top: auto; bottom: 22%; font-size: 18px; }
+.banner.pulse { animation: pulse 0.25s infinite alternate; }
+@keyframes pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.08); } }

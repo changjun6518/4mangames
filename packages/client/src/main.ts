@@ -167,11 +167,13 @@ function render() {
       stun: p.stun,
       flag: p.flag,
       role: p.role,
+      react: p.react,
       isMe: p.id === ctx.me,
     })),
   );
   scene.setItems(s.items ?? {});
   scene.setDodge(inGame && s.gameId === "dodge");
+  scene.setCrumble(inGame && s.gameId === "crumble", s.gameData);
   scene.setSumo(inGame && s.gameId === "sumo");
   controls.setCooldown("a", (s.gameId === "sumo" || s.gameId === "crown") && (s.players[ctx.me]?.react ?? 0) > 0);
   playSounds(s, ctx.me, ctx.remainingMs);
@@ -182,7 +184,9 @@ function render() {
       if (ex !== undefined) {
         scene.impact(kind, Number(ex), Number(ez));
         if (kind === "grab") sfx.coin();
-        else if (kind === "smash") sfx.boom();
+        else if (kind === "smash" || kind === "boom") sfx.boom();
+        else if (kind === "pass") sfx.whoosh();
+        else if (kind === "newbomb") sfx.tick();
         else if (kind === "saw") sfx.crush();
         else if (kind === "thud") sfx.land();
         else if (kind === "parry") sfx.parry();

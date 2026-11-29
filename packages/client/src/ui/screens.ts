@@ -263,7 +263,8 @@ function myRole(s: StateView, me: string) {
 export function playingScreen(s: StateView, ctx: ViewCtx) {
   if (s.gameId === "sumo") return sumoHud(s, ctx);
   if (s.gameId === "crown") return crownHud(s, ctx);
-  if (s.gameId === "dodge") return dodgeHud(s, ctx);
+  if (s.gameId === "bomb") return bombHud(s, ctx);
+  if (s.gameId === "dodge" || s.gameId === "crumble") return dodgeHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
 }
 
@@ -277,6 +278,32 @@ function scoreChips(s: StateView, me: string, unit: string) {
         )}<b>${p.value}${unit}</b></div>`,
     )
     .join("");
+}
+
+function bombHud(s: StateView, ctx: ViewCtx) {
+  const me = s.players[ctx.me];
+  const holder = orderedPlayers(s).find((p) => p.role === "bomb");
+  const chips = orderedPlayers(s)
+    .map(
+      (p) =>
+        `<div class="chip ${p.id === ctx.me ? "mine" : ""} ${p.flag === "boom" ? "stunned" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${
+          p.role === "bomb" ? "💣 " : ""
+        }${esc(p.nickname)}${p.flag === "boom" ? ' <span class="bad">펑!</span>' : ""}</div>`,
+    )
+    .join("");
+  let banner = "";
+  if (me?.flag === "boom") banner = '<div class="banner bad">펑! 탈락… 관전 중</div>';
+  else if (me?.role === "bomb") banner = `<div class="banner bad ${me.react ? "pulse" : ""}">폭탄을 들고 있어요! 부딪혀서 넘겨!</div>`;
+  else if (holder) banner = `<div class="banner neutral">${esc(holder.nickname)}한테서 도망쳐!</div>`;
+  else banner = '<div class="banner neutral">다음 폭탄이 곧 나와요…</div>';
+  return `
+  <div class="game-hud bomb">
+    <div class="hud-top">
+      <div class="timer">${secs(ctx.remainingMs)}</div>
+      <div class="chips">${chips}</div>
+    </div>
+    ${banner}
+  </div>`;
 }
 
 function crownHud(s: StateView, ctx: ViewCtx) {
@@ -345,6 +372,7 @@ function dodgeHud(s: StateView, ctx: ViewCtx) {
   if (me?.flag === "sawed") banner = `<div class="banner bad">톱날에 닿았어요! ${me.value}초 버팀</div>`;
   else if (me?.flag === "fell") banner = `<div class="banner bad">떨어졌어요! ${me.value}초 버팀</div>`;
   else if (me?.stun) banner = '<div class="banner bad">쾅!</div>';
+  else if (s.gameId === "crumble" && s.phaseEndsAt && ctx.remainingMs > 39000) banner = '<div class="banner neutral">밟은 타일은 금이 가고, 두 번째로 밟으면 무너져요!</div>';
   return `
   <div class="game-hud dodge">
     <div class="hud-top">
@@ -361,7 +389,7 @@ export function roundResultScreen(s: StateView, ctx: ViewCtx) {
   const rows = players
     .map(
       (p) =>
-        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "dodge" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "dodge" || s.gameId === "crumble" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
     )
     .join("");
   const last = s.round >= s.totalRounds;

@@ -68,6 +68,26 @@ export const MINIGAMES: MinigameInfo[] = [
     valueUnit: "초",
   },
   {
+    id: "bomb",
+    name: "폭탄 돌리기",
+    mode: "ffa",
+    description: "폭탄을 든 사람이 다른 사람과 부딪히면 폭탄이 넘어가요. 언제 터질지는 아무도 몰라요! 터질 때 들고 있으면 탈락. 마지막까지 남으면 승리.",
+    howTo: "방향키/WASD 이동, 스페이스 대시 (폰: 끌기 + 대시 버튼)",
+    controls: "joystick+button",
+    minPlayers: 2,
+    valueUnit: "",
+  },
+  {
+    id: "crumble",
+    name: "무너지는 바닥",
+    mode: "ffa",
+    description: "밟은 타일은 잠깐 흔들리다 떨어져요! 돌진으로 상대를 구멍 쪽으로 밀어내세요. 20초가 지나면 바깥 타일도 저절로 무너집니다. 마지막까지 남으면 승리.",
+    howTo: "방향키/WASD 이동, 스페이스 돌진 (폰: 끌기 + 돌진 버튼)",
+    controls: "joystick+button",
+    minPlayers: 1,
+    valueUnit: "초",
+  },
+  {
     id: "crown",
     name: "왕관 쟁탈전",
     mode: "ffa",
@@ -144,4 +164,5 @@ export function normalizeCode(raw: string): string {
 }
 
 export * from "./dodge.ts";
+export * from "./crumble.ts";
 export * from "./sumo.ts";
