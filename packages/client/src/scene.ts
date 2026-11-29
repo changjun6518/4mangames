@@ -6,6 +6,7 @@ import { DodgeView } from "./games/dodge-view.ts";
 import { CrumbleView } from "./games/crumble-view.ts";
 import { SumoView } from "./games/sumo-view.ts";
 import { MemoryView } from "./games/memory-view.ts";
+import { SandwichView, makeIngredient } from "./games/sandwich-view.ts";
 
 export interface SceneActor {
   id: string;
@@ -181,6 +182,7 @@ export class PartyScene {
   private flakes: THREE.Points | null = null;
   private sumo: SumoView | null = null;
   private memory: MemoryView | null = null;
+  private sandwich: SandwichView | null = null;
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
   private timeFn: () => number = () => 0;
@@ -390,6 +392,19 @@ export class PartyScene {
       this.memory = null;
     }
     this.memory?.setReveal(reveal);
+  }
+
+  /** 샌드위치 만들기 테이블 */
+  setSandwich(on: boolean, data: string) {
+    if (on && !this.sandwich) {
+      this.sandwich = new SandwichView();
+      this.scene.add(this.sandwich.group);
+    } else if (!on && this.sandwich) {
+      this.scene.remove(this.sandwich.group);
+      this.sandwich.dispose();
+      this.sandwich = null;
+    }
+    if (this.sandwich && data) this.sandwich.setState(data);
   }
 
   /** 부딪힘 연출: kind = hit | parry | block | clash */
@@ -705,6 +720,13 @@ export class PartyScene {
       mesh = g;
     } else if (DODGE_KINDS.test(it.kind)) {
       mesh = makeDodgeObstacle(it.kind);
+    } else if (it.kind.startsWith("ing:")) {
+      const g = new THREE.Group();
+      const m = makeIngredient(it.kind.slice(4));
+      m.rotation.x = 0.35;
+      m.scale.setScalar(1.3);
+      g.add(m);
+      mesh = g;
     } else if (it.kind === "bomb") {
       const g = new THREE.Group();
       g.add(new THREE.Mesh(this.bombGeo, this.bombMat));
@@ -899,6 +921,7 @@ export class PartyScene {
 
     if (this.sumo) this.sumo.update(this.gameTime, dt, t);
     if (this.memory) this.memory.update(dt);
+    if (this.sandwich) this.sandwich.update(dt);
     if (this.dodge) this.dodge.update(this.gameTime, t);
     if (this.crumble) this.crumble.update(dt, t);
     if (this.flakes) {
@@ -1131,6 +1154,14 @@ export class PartyScene {
         it.marker.visible = type === "boulder" && it.mesh.position.y > 1.2;
         it.marker.position.set(it.mesh.position.x, 0.03, it.mesh.position.z);
         it.marker.scale.setScalar(2.4);
+        continue;
+      }
+      if (it.data.kind.startsWith("ing:")) {
+        // 바닥이면 둥실 돌고, 들고 있으면(머리 위) 캐릭터를 바로 따라감
+        it.mesh.rotation.y += dt * 1.6;
+        it.marker.visible = false;
+        if (it.target.y > 1) it.mesh.position.copy(it.target);
+        (it.mesh.children[0] as THREE.Object3D).position.y = it.target.y < 1 ? 0.1 + Math.sin(t * 3 + it.target.x) * 0.06 : 0;
         continue;
       }
       it.mesh.rotation.y += dt * (it.data.kind === "bomb" ? 1 : it.data.kind === "crown" ? 2 : 4);

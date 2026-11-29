@@ -129,6 +129,19 @@ export const MINIGAMES: MinigameInfo[] = [
     actionFx: {},
   },
   {
+    id: "sandwich",
+    name: "샌드위치 만들기",
+    mode: "2v2",
+    description: "팀마다 만들어야 할 샌드위치 순서가 나와요. 바닥에 흩어진 재료를 하나씩 들고 우리 팀 테이블로 가져가 순서대로 쌓으세요! 돌진으로 들이받으면 상대가 든 재료를 떨어뜨려요. 몸으로 길막도 돼요. 먼저 완성하는 팀이 승리.",
+    howTo: "방향키/WASD 이동, 스페이스 돌진 (폰: 끌기 + 돌진 버튼). 재료는 밟으면 줍고, 우리 테이블에 가면 자동으로 쌓여요",
+    controls: "joystick+button",
+    minPlayers: 2,
+    valueUnit: "층",
+    moveSpeed: 5,
+    actionFx: { a: "dash" },
+    actionLabel: "돌진",
+  },
+  {
     id: "snow",
     name: "눈싸움",
     mode: "ffa",
@@ -238,3 +251,4 @@ export * from "./crumble.ts";
 export * from "./fake.ts";
 export * from "./sumo.ts";
 export * from "./memory.ts";
+export * from "./sandwich.ts";

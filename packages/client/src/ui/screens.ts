@@ -12,7 +12,8 @@ import {
   TEAM_NAMES,
   getMinigameInfo,
 } from "@party/shared";
-import type { MemoryData } from "@party/shared";
+import type { MemoryData, SandwichData } from "@party/shared";
+import { ingredient } from "@party/shared";
 import { memoryArt, memoryThemeName } from "../memoryArt.ts";
 
 export interface PlayerView {
@@ -337,6 +338,7 @@ export function playingScreen(s: StateView, ctx: ViewCtx) {
   if (s.gameId === "bomb") return bombHud(s, ctx);
   if (s.gameId === "fake") return fakeHud(s, ctx);
   if (s.gameId === "memory") return memoryHud(s, ctx);
+  if (s.gameId === "sandwich") return sandwichHud(s, ctx);
   if (s.gameId === "snow") return snowHud(s, ctx);
   if (s.gameId === "dodge" || s.gameId === "crumble") return dodgeHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
@@ -552,6 +554,48 @@ function dodgeHud(s: StateView, ctx: ViewCtx) {
   </div>`;
 }
 
+function sandwichHud(s: StateView, ctx: ViewCtx) {
+  let d: SandwichData | null = null;
+  try {
+    d = JSON.parse(s.gameData) as SandwichData;
+  } catch {
+    /* 아직 없음 */
+  }
+  if (!d?.recipes) return `<div class="game-hud sandwich"></div>`;
+  const me = s.players[ctx.me];
+  const myTeam = me?.team ?? -1;
+  const row = (t: 0 | 1) => {
+    const done = d!.stacks[t];
+    const cells = d!.recipes[t]
+      .map((id, i) => `<span class="ing ${i < done ? "done" : i === done ? "next" : ""}" title="${ingredient(id).name}">${ingredient(id).emoji}</span>`)
+      .join("");
+    const members = orderedPlayers(s)
+      .filter((p) => p.team === t)
+      .map((p) => `<span class="dot" style="background:${colorHex(p)}"></span>${esc(p.nickname)}`)
+      .join(" ");
+    return `<div class="recipe ${t === myTeam ? "mine" : ""}" style="border-color:${TEAM_COLORS[t]}">
+      <div class="who"><b style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]}${t === myTeam ? " (우리)" : ""}</b> ${members} <b class="cnt">${done}/${d!.recipes[t].length}</b></div>
+      <div class="cells">${cells}</div></div>`;
+  };
+  const carrying = d.carry[ctx.me];
+  let banner = "";
+  if (d.winner !== undefined) {
+    banner = d.winner === "draw" ? '<div class="banner neutral">무승부!</div>' : d.winner === myTeam ? '<div class="banner good">완성! 우리 팀 승리 🥪</div>' : `<div class="banner bad">${TEAM_NAMES[d.winner]} 완성…</div>`;
+  } else if (me?.stun) banner = '<div class="banner bad">쾅! 떨어뜨렸다</div>';
+  else if (carrying && myTeam >= 0) {
+    const need = d.recipes[myTeam as 0 | 1][d.stacks[myTeam as 0 | 1]];
+    const ok = carrying === need;
+    banner = `<div class="banner ${ok ? "good" : "neutral"}">${ingredient(carrying).emoji} 들고 있음 ${ok ? "→ 우리 테이블로!" : "(지금 필요한 게 아니에요)"}</div>`;
+  } else if (myTeam >= 0) {
+    const need = d.recipes[myTeam as 0 | 1][d.stacks[myTeam as 0 | 1]];
+    if (need) banner = `<div class="banner neutral">다음 재료: ${ingredient(need).emoji} ${ingredient(need).name}</div>`;
+  }
+  return `<div class="game-hud sandwich">
+    <div class="hud-top"><div class="timer">${secs(ctx.remainingMs)}</div><div class="recipes">${row(0)}${row(1)}</div></div>
+    ${banner}
+  </div>`;
+}
+
 let artCache = { seed: -1, svg: "", name: "" };
 
 function memoryHud(s: StateView, ctx: ViewCtx) {
@@ -630,7 +674,7 @@ export function roundResultScreen(s: StateView, ctx: ViewCtx) {
   const rows = players
     .map(
       (p) =>
-        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "snow" ? `${p.value}점${p.flag === "out" ? " (아웃)" : ""}` : s.gameId === "fake" ? (s.gameData.includes(`"fake":"${p.id}"`) ? "가짜 🎭" : "진짜") : s.gameId === "dodge" || s.gameId === "crumble" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "snow" ? `${p.value}점${p.flag === "out" ? " (아웃)" : ""}` : s.gameId === "fake" ? (s.gameData.includes(`"fake":"${p.id}"`) ? "가짜 🎭" : "진짜") : s.gameId === "sandwich" ? (p.team >= 0 ? `${TEAM_NAMES[p.team]} ${p.value}층` : "") : s.gameId === "dodge" || s.gameId === "crumble" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
     )
     .join("");
   const last = s.round >= s.totalRounds;

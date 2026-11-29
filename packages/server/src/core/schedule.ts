@@ -37,9 +37,10 @@ export function buildSchedule(pool: string[], rounds: number, rng: Rng = Math.ra
  * 인원이 적으면 그대로 줄어듭니다(2명: 1대1, 3명: 1위 대 2위+3위).
  */
 export function assignTeams(rankedIds: string[]): [string[], string[]] {
-  const [a, b, c, d] = rankedIds;
-  const team0 = [a, d].filter(Boolean) as string[];
-  const team1 = [b, c].filter(Boolean) as string[];
+  // 지그재그: 1위+4위(+5위) 대 2위+3위(+6위)
+  const team0: string[] = [];
+  const team1: string[] = [];
+  rankedIds.forEach((id, i) => (i % 4 === 0 || i % 4 === 3 ? team0 : team1).push(id));
   return [team0, team1];
 }
 

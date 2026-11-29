@@ -9,6 +9,7 @@ import { FakeHunt } from "./fake.ts";
 import { SnowFight } from "./snow.ts";
 import { Dodge } from "./dodge.ts";
 import { MemoryQuiz } from "./memory.ts";
+import { Sandwich } from "./sandwich.ts";
 
 export const MINIGAME_FACTORIES: Record<string, (ctx: MinigameContext) => Minigame> = {
   sumo: (ctx) => new Sumo(ctx),
@@ -19,4 +20,5 @@ export const MINIGAME_FACTORIES: Record<string, (ctx: MinigameContext) => Miniga
   snow: (ctx) => new SnowFight(ctx),
   dodge: (ctx) => new Dodge(ctx),
   memory: (ctx) => new MemoryQuiz(ctx),
+  sandwich: (ctx) => new Sandwich(ctx),
 };

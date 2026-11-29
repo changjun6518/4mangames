@@ -377,7 +377,8 @@ function render() {
     }
     scene.setMemory(inGame && s.gameId === "memory", reveal);
   }
-  controls.setCooldown("a", (s.gameId === "sumo" || s.gameId === "crown") && (s.players[ctx.me]?.react ?? 0) > 0);
+  scene.setSandwich(inGame && s.gameId === "sandwich", s.gameId === "sandwich" ? s.gameData : "");
+  controls.setCooldown("a", (s.gameId === "sumo" || s.gameId === "crown" || s.gameId === "sandwich") && (s.players[ctx.me]?.react ?? 0) > 0);
   playSounds(s, ctx.me, ctx.remainingMs);
   if (s.cueSeq !== lastCueSeq) {
     if (lastCueSeq !== -1) {
@@ -396,6 +397,8 @@ function render() {
         else if (kind === "saw") sfx.crush();
         else if (kind === "thud") sfx.land();
         else if (kind === "parry") sfx.parry();
+        else if (kind === "stack") sfx.finish();
+        else if (kind === "nope") sfx.out();
         else if (kind === "block") sfx.shield();
         else sfx.bonk();
       }
