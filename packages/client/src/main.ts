@@ -80,7 +80,7 @@ function playSounds(s: StateView, me: string, remainingMs: number) {
     if (p.flag === "dash" && prevMe.flag !== "dash") sfx.whoosh();
     if (p.flag === "block" && prevMe.flag !== "block") sfx.shield();
     if (p.flag !== prevMe.flag) {
-      if (p.flag === "crushed") sfx.crush();
+      if (p.flag === "crushed" || p.flag === "sawed") sfx.crush();
       else if (p.flag === "fell") sfx.out();
       else if (p.flag === "finish") sfx.finish();
       else if (p.flag === "early") sfx.out();
@@ -182,6 +182,9 @@ function render() {
       if (ex !== undefined) {
         scene.impact(kind, Number(ex), Number(ez));
         if (kind === "grab") sfx.coin();
+        else if (kind === "smash") sfx.boom();
+        else if (kind === "saw") sfx.crush();
+        else if (kind === "thud") sfx.land();
         else if (kind === "parry") sfx.parry();
         else if (kind === "block") sfx.shield();
         else sfx.bonk();

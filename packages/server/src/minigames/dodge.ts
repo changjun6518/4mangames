@@ -1,7 +1,9 @@
 // 굴러온다! (개인전). 앞쪽 하늘에서 바위, 통나무, 구멍 뚫린 벽이 떨어져 플레이어 쪽으로 굴러옴.
+// 바닥은 뒤로 계속 흐르고(점점 빨라짐), 뒤쪽에는 레이저 톱날 줄이 있어서 닿으면 바로 탈락.
+// 그래서 계속 앞으로 달려야 하고, 장애물에 맞아 뒤로 밀리면 위험.
 // 바위는 옆으로 피하고, 통나무는 점프로 넘고, 벽은 틈으로 빠져나가야 함.
 // 맞으면 뒤로 튕겨 나가고, 바닥 밖으로 떨어지면 탈락. 마지막까지 남은 사람이 1등, 나머지는 오래 버틴 순.
-import { DODGE, PLAYER_RADIUS } from "@party/shared";
+import { DODGE, PLAYER_RADIUS, conveyorSpeed } from "@party/shared";
 import type { RoundResult } from "../core/scoring.ts";
 import { Item } from "../rooms/schema.ts";
 import { Minigame, type MinigameInput } from "./Minigame.ts";
@@ -20,8 +22,8 @@ const ROLL_END = 8;
 /** 생성 간격(ms): 시작 → 끝 */
 const SPAWN_START = 1700;
 const SPAWN_END = 650;
-const BOULDER_KNOCK = 9;
-const LOG_KNOCK = 7;
+const BOULDER_KNOCK = 6.5;
+const LOG_KNOCK = 5;
 const STUN_MS = 500;
 const OUT_Y = -6;
 const R = PLAYER_RADIUS;
@@ -45,6 +47,7 @@ interface Runner {
   falling: boolean;
   out: boolean;
   outAt: number;
+  sawed: boolean;
 }
 
 interface Obstacle {
@@ -77,7 +80,7 @@ export class Dodge extends Minigame {
       id,
       x: (i - (n - 1) / 2) * 1.8,
       y: 0,
-      z: 2.5,
+      z: -0.5,
       vx: 0,
       vy: 0,
       vz: 0,
@@ -91,6 +94,7 @@ export class Dodge extends Minigame {
       falling: false,
       out: false,
       outAt: 0,
+      sawed: false,
     }));
     this.sync();
   }
@@ -180,10 +184,13 @@ export class Dodge extends Minigame {
         o.z += speed * dt * (o.type === "wall" ? 0.8 : 1);
       }
     }
-    for (const o of this.obs.filter((o) => o.z > DODGE.back + 3)) {
+    // 톱날에 닿은 장애물은 박살
+    for (const o of this.obs.filter((o) => o.z > DODGE.sawZ - (o.type === "boulder" ? DODGE.boulderR : 0.3))) {
       this.ctx.state.items.delete(o.id);
+      this.event("smash", o.type === "wall" ? o.param : o.x, DODGE.sawZ);
     }
-    this.obs = this.obs.filter((o) => o.z <= DODGE.back + 3);
+    this.obs = this.obs.filter((o) => o.z <= DODGE.sawZ - (o.type === "boulder" ? DODGE.boulderR : 0.3));
+    const conv = conveyorSpeed((now - this.t0) / 1000);
 
     for (const r of this.r) {
       if (r.out) continue;
@@ -207,6 +214,13 @@ export class Dodge extends Minigame {
       }
       r.x += r.vx * dt;
       r.z += r.vz * dt;
+      // 앞쪽 끝은 문(벽)이 있어서 못 넘어감
+      if (r.z < DODGE.front + R) {
+        r.z = DODGE.front + R;
+        if (r.vz < 0) r.vz = 0;
+      }
+      // 흐르는 바닥이 뒤로 끌고 감 (공중에서도 조금)
+      if (!r.falling) r.z += conv * dt * (r.grounded ? 1 : 0.7);
       r.vy -= GRAVITY * dt;
       r.y += r.vy * dt;
       const onField = Math.abs(r.x) <= HW + R * 0.3 && r.z >= DODGE.front - R * 0.3 && r.z <= DODGE.back + R * 0.3;
@@ -219,6 +233,16 @@ export class Dodge extends Minigame {
         if (r.y < -0.6) r.falling = true;
       }
       if (!r.falling) this.collide(r, now);
+      // 레이저 톱날: 닿으면 바로 탈락 (높이 점프로도 못 넘음)
+      if (!r.falling && r.z > DODGE.sawZ - R * 0.7) {
+        r.out = true;
+        r.sawed = true;
+        r.outAt = now - this.t0;
+        r.vx = 0;
+        r.vz = 0;
+        this.event("saw", r.x, r.z);
+        continue;
+      }
       if (r.y < OUT_Y) {
         r.out = true;
         r.outAt = now - this.t0;
@@ -320,7 +344,7 @@ export class Dodge extends Minigame {
       p.z = r.z;
       p.rot = r.rot;
       p.stun = now < r.stunnedUntil;
-      p.flag = r.out || r.falling ? "fell" : "";
+      p.flag = r.sawed ? "sawed" : r.out || r.falling ? "fell" : "";
       p.value = Math.floor((r.out ? r.outAt : now - this.t0) / 1000);
     }
     for (const o of this.obs) {
@@ -362,8 +386,8 @@ export class Dodge extends Minigame {
           bestX = x;
         }
       }
-      // 너무 뒤로 밀렸으면 앞으로
-      const wantZ = me.z > DODGE.back - 2.5 ? -1 : me.z < -2 ? 0.6 : 0;
+      // 흐르는 바닥을 거슬러 가운데쯤 유지 (톱날 가까우면 전력 질주)
+      const wantZ = me.z > DODGE.sawZ - 2.5 ? -1 : me.z > -0.5 ? -0.75 : me.z < -3.5 ? 0 : -0.45;
       const mx = Math.max(-1, Math.min(1, (bestX - me.x) * 1.6));
       this.onInput(id, { type: "move", x: mx, z: wantZ });
       // 통나무가 가까우면 점프 (가끔 늦음)

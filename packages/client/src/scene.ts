@@ -2,7 +2,7 @@
 // 서버 상태를 그리기만 합니다. 위치는 서버 값으로 부드럽게 따라갑니다(보간).
 import * as THREE from "three";
 import { ARENA_RADIUS, DODGE, parseDodgeKind } from "@party/shared";
-import { makeDodgeField } from "./games/dodge-view.ts";
+import { DodgeView } from "./games/dodge-view.ts";
 import { SumoView } from "./games/sumo-view.ts";
 
 export interface SceneActor {
@@ -156,7 +156,7 @@ export class PartyScene {
   private clouds: THREE.Group;
   private hemi: THREE.HemisphereLight;
   private stage = new THREE.Group();
-  private dodge: THREE.Group | null = null;
+  private dodge: DodgeView | null = null;
   private sumo: SumoView | null = null;
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
@@ -224,15 +224,11 @@ export class PartyScene {
   /** 굴러온다! 바닥 켜기/끄기 */
   setDodge(on: boolean) {
     if (on && !this.dodge) {
-      this.dodge = makeDodgeField();
-      this.scene.add(this.dodge);
+      this.dodge = new DodgeView();
+      this.scene.add(this.dodge.group);
     } else if (!on && this.dodge) {
-      this.scene.remove(this.dodge);
-      this.dodge.traverse((o) => {
-        const m = o as THREE.Mesh;
-        m.geometry?.dispose();
-        (m.material as THREE.Material | undefined)?.dispose?.();
-      });
+      this.scene.remove(this.dodge.group);
+      this.dodge.dispose();
       this.dodge = null;
     }
   }
@@ -252,6 +248,16 @@ export class PartyScene {
 
   /** 부딪힘 연출: kind = hit | parry | block | clash */
   impact(kind: string, x: number, z: number) {
+    if (kind === "smash") {
+      // 장애물이 톱날에 박살: 폭발 두 번 + 흔들림
+      this.explosion(x, z);
+      this.explosion(x + (Math.random() - 0.5) * 1.5, z);
+      return;
+    }
+    if (kind === "thud") {
+      this.shake = Math.max(this.shake, 0.15);
+      return;
+    }
     const color = kind === "parry" ? "#7fd4ff" : kind === "block" ? "#ffffff" : "#ffd84d";
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.6, 0.12, 8, 24),
@@ -569,8 +575,8 @@ export class PartyScene {
     if (this.mode === "arena" && this.dodge) {
       // 굴러온다!: 플레이어 뒤에서 앞쪽(장애물 오는 쪽)을 봄
       return portrait
-        ? { pos: new THREE.Vector3(0, 15, 17), look: new THREE.Vector3(0, 0, -1.5) }
-        : { pos: new THREE.Vector3(0, 9.5, 12.5), look: new THREE.Vector3(0, 0, -1.2) };
+        ? { pos: new THREE.Vector3(0, 16, 18), look: new THREE.Vector3(0, 0, -1.2) }
+        : { pos: new THREE.Vector3(0, 10, 13.5), look: new THREE.Vector3(0, 0, -1) };
     }
     if (this.mode === "arena" && this.sumo) {
       return portrait
@@ -615,6 +621,7 @@ export class PartyScene {
     this.gameTime = this.timeFn();
 
     if (this.sumo) this.sumo.update(this.gameTime, dt, t);
+    if (this.dodge) this.dodge.update(this.gameTime, t);
     this.stage.visible = !((this.dodge || this.sumo) && this.mode === "arena");
 
     // 하늘: 번개 게임은 폭풍
@@ -663,7 +670,7 @@ export class PartyScene {
       const stretch = Math.max(-0.25, Math.min(0.25, -vy * 0.04));
       obj.squash = Math.max(0, obj.squash - dt * 3);
       const sq = obj.squash * Math.cos(obj.squash * 9) + stretch;
-      const crushed = a.flag === "crushed";
+      const crushed = a.flag === "crushed" || a.flag === "sawed";
       obj.body.scale.set(crushed ? 1.6 : 1 + sq * 0.6, crushed ? 0.18 : 1 - sq, crushed ? 1.6 : 1 + sq * 0.6);
       obj.group.visible = !(a.flag === "fell" && obj.group.position.y < -5.5);
       // 달릴 때 발 동동

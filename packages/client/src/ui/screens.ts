@@ -338,11 +338,12 @@ function dodgeHud(s: StateView, ctx: ViewCtx) {
       (p) =>
         `<div class="chip ${p.id === ctx.me ? "mine" : ""} ${p.flag === "fell" ? "stunned" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(
           p.nickname,
-        )}${p.flag === "fell" ? ` <span class="bad">탈락 ${p.value}초</span>` : ""}</div>`,
+        )}${p.flag === "fell" || p.flag === "sawed" ? ` <span class="bad">탈락 ${p.value}초</span>` : ""}</div>`,
     )
     .join("");
   let banner = "";
-  if (me?.flag === "fell") banner = `<div class="banner bad">떨어졌어요! ${me.value}초 버팀</div>`;
+  if (me?.flag === "sawed") banner = `<div class="banner bad">톱날에 닿았어요! ${me.value}초 버팀</div>`;
+  else if (me?.flag === "fell") banner = `<div class="banner bad">떨어졌어요! ${me.value}초 버팀</div>`;
   else if (me?.stun) banner = '<div class="banner bad">쾅!</div>';
   return `
   <div class="game-hud dodge">
@@ -360,7 +361,7 @@ export function roundResultScreen(s: StateView, ctx: ViewCtx) {
   const rows = players
     .map(
       (p) =>
-        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "dodge" ? (p.flag === "fell" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
+        `<tr><td>${nameTag(p, ctx.me)}</td><td class="dim">${s.gameId === "dodge" ? (p.flag === "fell" || p.flag === "sawed" ? `${p.value}초에 탈락` : "끝까지 생존") : `${p.value}${unit}`}</td><td class="plus">+${p.roundPoints}</td><td class="total">${p.total}</td></tr>`,
     )
     .join("");
   const last = s.round >= s.totalRounds;
