@@ -194,6 +194,8 @@ export interface ClientMessages {
   /** 방장이 다른 사람을 내보내기 */
   kick: { id: string };
   backToLobby: Record<string, never>;
+  /** 방장: 게임 도중에 그만두고 모두 대기실로 */
+  abortGame: Record<string, never>;
   ping: { t: number };
 }
 

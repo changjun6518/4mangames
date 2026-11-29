@@ -137,6 +137,22 @@ requestAnimationFrame(function feedInput() {
   requestAnimationFrame(feedInput);
 });
 
+// 게임 중 메뉴: 누구나 나가기, 방장은 게임 중단 (조작 레이어보다 위)
+const gameMenu = document.getElementById("game-menu")!;
+const gmLeave = document.getElementById("gm-leave") as HTMLButtonElement;
+const gmAbort = document.getElementById("gm-abort") as HTMLButtonElement;
+gmLeave.addEventListener("click", () => {
+  if (confirm("게임에서 나갈까요? 이번 게임 점수는 남지만 더 참여할 수 없어요.")) void leave();
+});
+gmAbort.addEventListener("click", () => {
+  if (room && confirm("게임을 중단하고 모두 대기실로 돌아갈까요?")) room.send("abortGame", {});
+});
+function paintGameMenu(s: StateView | null, me: string) {
+  const inGame = !!s && ["intro", "practice", "countdown", "playing", "roundResult"].includes(s.phase);
+  gameMenu.hidden = !inGame;
+  gmAbort.hidden = !(s && s.hostId === me);
+}
+
 // 배경음악 + 소리 끄기 버튼
 const music = new Music();
 const muteBtn = document.getElementById("mute") as HTMLButtonElement;
@@ -272,6 +288,7 @@ function render() {
   }
   if ((!room || !state) && hub && hubState && !linkCode) {
     showChat(true);
+    paintGameMenu(null, "");
     paintReadyBtn(null, "");
     music.set("calm");
     scene.setView("home", "lobby", "");
@@ -283,6 +300,7 @@ function render() {
   }
   if (!room || !state) {
     showChat(false);
+    paintGameMenu(null, "");
     paintReadyBtn(null, "");
     music.set("calm");
     scene.setView("home", "lobby", "");
@@ -377,6 +395,7 @@ function render() {
   );
 
   paintReadyBtn(s, ctx.me);
+  paintGameMenu(s, ctx.me);
   // 채팅은 대기실과 최종 결과 화면에서만 (게임 중엔 가리지 않게)
   showChat(s.phase === "lobby" || s.phase === "final");
   document.body.dataset.phase = s.phase;

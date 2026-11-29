@@ -110,6 +110,12 @@ export class PartyRoom extends Room<PartyState> {
     this.onMessage("addBot", (client) => this.handleAddBot(client));
     this.onMessage("removeBot", (client, msg: ClientMessages["removeBot"]) => this.handleRemoveBot(client, msg));
     this.onMessage("backToLobby", (client) => this.handleBackToLobby(client));
+    this.onMessage("abortGame", (client) => {
+      if (!this.isHost(client) || this.state.phase === "lobby") return;
+      console.log(`[room ${this.roomId}] 방장이 게임 중단`);
+      this.chat.system("방장이 게임을 중단했어요");
+      this.returnToLobby();
+    });
 
     this.setSimulationInterval((dt) => this.update(dt), TICK_MS);
     // 상태 전송도 30회/초 (기본 20회)로 해서 남의 움직임이 더 부드럽게
@@ -292,7 +298,20 @@ export class PartyRoom extends Room<PartyState> {
 
   private handleBackToLobby(client: Client) {
     if (!this.isHost(client) || this.state.phase !== "final") return;
+    this.returnToLobby();
+  }
+
+  /** 대기실로 돌아가기 (게임이 끝났거나 중단했을 때) */
+  private returnToLobby() {
+    this.minigame = null;
+    this.practice = null;
+    this.resetGameState();
     for (const p of this.state.players.values()) {
+      p.total = 0;
+      p.firsts = 0;
+      p.lastRound = 0;
+      p.roundPoints = 0;
+      p.practiceReady = false;
       p.ready = p.isBot;
       p.rank = 0;
       p.team = -1;
@@ -300,7 +319,10 @@ export class PartyRoom extends Room<PartyState> {
       p.value = 0;
     }
     // 끊긴 채 남아 있던 사람은 로비로 돌아갈 때 정리
-    for (const p of [...this.state.players.values()]) if (!p.connected && !p.isBot) this.state.players.delete(p.id);
+    // (재접속을 기다리는 중인 사람은 남겨 둠)
+    for (const p of [...this.state.players.values()]) {
+      if (!p.connected && !p.isBot && !this.pending.has(p.sid)) this.state.players.delete(p.id);
+    }
     this.state.ranking.clear();
     this.state.round = 0;
     this.state.gameId = "";

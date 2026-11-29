@@ -377,3 +377,13 @@ body[data-phase="practice"] .banner { bottom: auto; top: 140px; }
 #chat-form button { padding: 8px 12px; }
 /* 채팅창이 화면 아래 버튼을 덜 가리도록 대기실/로비 아래쪽 여백 */
 body:has(#chat:not([hidden]).open) #app { padding-bottom: 290px; }
+
+/* ---- 게임 중 메뉴 (오른쪽 위, 소리 버튼 아래) */
+#game-menu {
+  position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(56px, calc(env(safe-area-inset-top) + 46px)); z-index: 20;
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+}
+#game-menu[hidden] { display: none; }
+#game-menu button { font-size: 12px; padding: 6px 10px; border-radius: 99px; background: rgba(20, 22, 45, 0.6); color: #fff; }
+#game-menu button[hidden] { display: none; }
+#gm-abort { background: rgba(200, 40, 40, 0.7) !important; }
