@@ -14,6 +14,11 @@ export function unlockAudio() {
   if (ctx.state === "suspended") void ctx.resume();
 }
 
+/** 배경음악 모듈이 같은 오디오를 쓰도록 */
+export function getAudio(): AudioContext | null {
+  return ctx;
+}
+
 window.addEventListener("pointerdown", unlockAudio, { passive: true });
 window.addEventListener("keydown", unlockAudio);
 

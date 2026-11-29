@@ -4,6 +4,7 @@ import type { Room } from "colyseus.js";
 import { CODE_LENGTH, PLAYER_COLORS, getMinigameInfo, normalizeCode, sanitizeNickname } from "@party/shared";
 import { TouchControls } from "./controls.ts";
 import { sfx } from "./sfx.ts";
+import { Music } from "./music.ts";
 import { redirectOutOfInAppBrowser } from "./inapp.ts";
 import {
   ServerClock,
@@ -46,6 +47,15 @@ const controls = new TouchControls({
   onAction: (kind) => room?.send("action", { kind }),
 });
 let lastCueSeq = -1;
+// 배경음악 + 소리 끄기 버튼
+const music = new Music();
+const muteBtn = document.getElementById("mute") as HTMLButtonElement;
+const paintMute = () => (muteBtn.textContent = music.isMuted() ? "🔇" : "🔊");
+paintMute();
+muteBtn.addEventListener("click", () => {
+  music.toggleMute();
+  paintMute();
+});
 // 가짜 찾기: 나에게만 온 비밀 지시
 let secret: { role: "normal" | "fake"; color?: number } | null = null;
 let secretRound = -1;
@@ -139,6 +149,7 @@ function render() {
     return;
   }
   if (!room || !state) {
+    music.set("calm");
     scene.setView("home", "lobby", "");
     scene.setActors([]);
     scene.setItems({});
@@ -163,6 +174,9 @@ function render() {
   };
 
   const info = getMinigameInfo(s.gameId);
+  // 게임 중엔 긴박한 음악, 10초 남으면 더 빠르게. 로비/결과는 느긋하게
+  const tense = ["intro", "countdown", "playing"].includes(s.phase);
+  music.set(tense ? "tense" : "calm", s.phase === "playing" && ctx.remainingMs > 0 && ctx.remainingMs < 10000);
   const inGame = ["intro", "countdown", "playing", "roundResult"].includes(s.phase);
   scene.setView(s.phase, inGame && info ? "arena" : "lobby", s.gameId);
   scene.setActors(
