@@ -1,4 +1,4 @@
-// 6명(봇)으로 모든 미니게임을 끝까지 돌려 보는 테스트.
+// 정원(4명) 봇으로 모든 미니게임을 끝까지 돌려 보는 테스트. (배점 함수는 6명까지 대비)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PartyState, Player } from "../src/rooms/schema.ts";
@@ -6,9 +6,9 @@ import { MINIGAME_FACTORIES } from "../src/minigames/registry.ts";
 import { pointsForRound } from "../src/core/scoring.ts";
 
 for (const id of Object.keys(MINIGAME_FACTORIES)) {
-  test(`6명 ${id}: 끝나고 모두 결과에 들어감`, () => {
+  test(`4명 ${id}: 끝나고 모두 결과에 들어감`, () => {
     const state = new PartyState();
-    const ids = ["a", "b", "c", "d", "e", "f"];
+    const ids = ["a", "b", "c", "d"];
     ids.forEach((pid, i) => {
       const p = new Player();
       p.id = pid;
@@ -29,7 +29,7 @@ for (const id of Object.keys(MINIGAME_FACTORIES)) {
       now += 1000 / 30;
     }
     const pts = pointsForRound(g.result());
-    assert.equal(Object.keys(pts).length, 6, `${id} 점수 받은 사람 수`);
+    assert.equal(Object.keys(pts).length, 4, `${id} 점수 받은 사람 수`);
   });
 }
 
