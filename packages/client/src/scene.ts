@@ -636,7 +636,7 @@ export class PartyScene {
     const portrait = window.innerWidth < window.innerHeight;
     if (this.mode === "arena" && this.crumble) {
       return portrait
-        ? { pos: new THREE.Vector3(0, 24, 13), look: new THREE.Vector3(0, 0, 1) }
+        ? { pos: new THREE.Vector3(0, 31, 14), look: new THREE.Vector3(0, 0, 1.5) }
         : { pos: new THREE.Vector3(0, 15.5, 9.5), look: new THREE.Vector3(0, 0, 1) };
     }
     if (this.mode === "arena" && this.dodge) {

@@ -14,6 +14,7 @@ import {
 
 export interface PlayerView {
   id: string;
+  sid: string;
   nickname: string;
   color: number;
   ready: boolean;

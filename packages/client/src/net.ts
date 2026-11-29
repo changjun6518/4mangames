@@ -38,7 +38,7 @@ export function joinRoom(code: string, opts: JoinOptions) {
 }
 
 export function reconnect(token: string) {
-  return client.reconnect(token);
+  return attempt(token);
 }
 
 let wake: (() => void) | null = null;
@@ -48,13 +48,53 @@ export function wakeReconnect() {
   wake?.();
 }
 
+/** 재접속 한 번 시도. 앱 전환 중엔 응답 없이 멈출 수 있어서 시간 제한을 둠 */
+const ATTEMPT_TIMEOUT_MS = 6000;
+let latecomer: ((room: Room) => void) | null = null;
+
+/** 시간 초과로 포기한 시도가 나중에 성공했을 때 받을 곳 (없으면 그 연결은 닫음) */
+export function onLateReconnect(fn: ((room: Room) => void) | null) {
+  latecomer = fn;
+}
+
+function attempt(token: string): Promise<Room> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new Error("timeout"));
+    }, ATTEMPT_TIMEOUT_MS);
+    client.reconnect(token).then(
+      (room) => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          resolve(room);
+        } else if (latecomer) latecomer(room);
+        else room.connection.close();
+      },
+      (e) => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      },
+    );
+  });
+}
+
 /** 끊겼을 때 자리 유지 시간 동안 1.5초마다 재접속 시도 */
-export async function reconnectLoop(token: string, onTry?: (left: number) => void): Promise<Room | null> {
+export async function reconnectLoop(
+  token: string,
+  onTry?: (left: number) => void,
+  stop?: () => boolean,
+): Promise<Room | null> {
   const until = Date.now() + RECONNECT_SECONDS * 1000;
-  while (Date.now() < until) {
+  while (Date.now() < until && !stop?.()) {
     onTry?.(Math.ceil((until - Date.now()) / 1000));
     try {
-      return await client.reconnect(token);
+      return await attempt(token);
     } catch {
       await new Promise<void>((r) => {
         wake = r;

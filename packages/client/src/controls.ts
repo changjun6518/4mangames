@@ -11,7 +11,11 @@ export interface ControlHandlers {
   onAction(kind: "a" | "b"): void;
 }
 
-const STICK_RADIUS = 60; // px
+/** 이만큼 끌면 최고 속도 (짧게 끌어도 되도록 작게) */
+const STICK_RADIUS = 44; // px
+const DEAD_ZONE = 5; // px
+/** 위/아래/좌/우에 가까우면 딱 맞춰 줌 (각도, 라디안) */
+const AXIS_SNAP = 0.2;
 const SEND_EVERY_MS = 50;
 
 export class TouchControls {
@@ -43,6 +47,12 @@ export class TouchControls {
     setInterval(() => this.flush(), SEND_EVERY_MS);
   }
 
+  /** 첫째 버튼 이름 (점프 / 대시 / 돌진) */
+  setButtonLabel(text: string) {
+    const b = this.el.querySelector<HTMLElement>(".act-btn.jump");
+    if (b && b.textContent !== text) b.textContent = text;
+  }
+
   /** 버튼 쿨타임 표시 */
   setCooldown(act: "a" | "b", cooling: boolean) {
     this.el.querySelector(`[data-act="${act}"].act-btn`)?.classList.toggle("cool", cooling);
@@ -53,7 +63,7 @@ export class TouchControls {
     this.mode = mode;
     this.el.dataset.mode = mode;
     this.pointerId = null;
-    this.base.style.display = "none";
+    this.restBase();
     this.vec = { x: 0, z: 0 };
     this.lastSent = { x: 0, z: 0, at: 0 };
     // 카운트다운 때부터 누르고 있던 방향키는 시작하자마자 반영
@@ -84,12 +94,27 @@ export class TouchControls {
       return;
     }
     if (this.pointerId !== null) return;
+    // 버튼이 있는 모드에서는 화면 오른쪽(버튼 쪽) 빈 곳을 눌러도 조이스틱이 생기지 않게
+    if ((this.mode === "joystick+button" || this.mode === "joystick+2") && e.clientX > window.innerWidth * 0.62) return;
     this.pointerId = e.pointerId;
     this.el.setPointerCapture(e.pointerId);
     this.origin = { x: e.clientX, y: e.clientY };
+    this.base.classList.remove("idle");
     this.base.style.display = "block";
     this.base.style.left = `${e.clientX}px`;
     this.base.style.top = `${e.clientY}px`;
+    this.knob.style.transform = "translate(-50%, -50%)";
+    navigator.vibrate?.(5);
+  }
+
+  /** 손을 뗐을 때: 왼쪽 아래 기본 자리에 흐리게 보여 줌 (어디를 누르면 되는지 안내) */
+  private restBase() {
+    const on = this.mode === "joystick" || this.mode === "joystick+button" || this.mode === "joystick+2";
+    const touch = matchMedia("(pointer: coarse)").matches;
+    this.base.style.display = on && touch ? "block" : "none";
+    this.base.classList.add("idle");
+    this.base.style.left = `${Math.max(80, window.innerWidth * 0.16)}px`;
+    this.base.style.top = `${window.innerHeight - Math.max(90, window.innerHeight * 0.18)}px`;
     this.knob.style.transform = "translate(-50%, -50%)";
   }
 
@@ -110,16 +135,20 @@ export class TouchControls {
     }
     this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     const l = Math.hypot(dx, dy);
-    // 작은 흔들림은 무시
-    const mag = l < 8 ? 0 : Math.min(1, l / STICK_RADIUS);
+    // 작은 흔들림은 무시하고, 조금만 끌어도 금방 최고 속도
+    const mag = l < DEAD_ZONE ? 0 : Math.min(1, (l - DEAD_ZONE) / (STICK_RADIUS - DEAD_ZONE - 8));
+    // 위/아래/좌/우 근처면 딱 맞춤 (똑바로 달리기 쉽게)
+    let ang = Math.atan2(dy, dx);
+    const axis = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2);
+    if (Math.abs(ang - axis) < AXIS_SNAP) ang = axis;
     // 화면 오른쪽 = +x, 화면 아래쪽 = +z (카메라가 +z 쪽에서 내려다봄)
-    this.vec = l > 0 ? { x: (dx / l) * mag, z: (dy / l) * mag } : { x: 0, z: 0 };
+    this.vec = l > 0 ? { x: Math.cos(ang) * mag, z: Math.sin(ang) * mag } : { x: 0, z: 0 };
   }
 
   private up(e: PointerEvent) {
     if (e.pointerId !== this.pointerId) return;
     this.pointerId = null;
-    this.base.style.display = "none";
+    this.restBase();
     this.vec = { x: 0, z: 0 };
     this.flush(true);
   }

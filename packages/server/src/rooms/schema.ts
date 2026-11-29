@@ -3,6 +3,8 @@ import { ArraySchema, MapSchema, Schema, type } from "@colyseus/schema";
 
 export class Player extends Schema {
   @type("string") id = "";
+  /** 지금 이 플레이어를 조종하는 연결의 sessionId (재접속/같은 닉네임 복귀 시 바뀜, id는 그대로) */
+  @type("string") sid = "";
   @type("string") nickname = "";
   @type("uint8") color = 0;
   @type("boolean") ready = false;

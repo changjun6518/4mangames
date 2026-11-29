@@ -39,9 +39,14 @@ function generateCode(): string {
 }
 
 export class PartyRoom extends Room<PartyState> {
-  maxClients = MAX_PLAYERS;
+  // 재접속 대기 자리도 정원에 포함되므로 넉넉히. 실제 인원 제한(4명)은 onJoin에서
+  maxClients = MAX_PLAYERS * 2;
 
   private joinCounter = 0;
+  /** 연결(sessionId) → 플레이어 id. 같은 닉네임으로 다시 들어오면 연결만 바뀌고 플레이어는 그대로 */
+  private sid2pid = new Map<string, string>();
+  /** 재접속 대기 중인 연결 */
+  private pending = new Map<string, { reject: Function }>();
   private schedule: string[] = [];
   private minigame: Minigame | null = null;
   private lastSoloId: string | null = null;
@@ -59,31 +64,31 @@ export class PartyRoom extends Room<PartyState> {
     });
     this.onMessage("setProfile", (client, msg: ClientMessages["setProfile"]) => this.handleProfile(client, msg));
     this.onMessage("ready", (client, msg: ClientMessages["ready"]) => {
-      const p = this.state.players.get(client.sessionId);
+      const p = this.state.players.get(this.pid(client));
       if (p && this.state.phase === "lobby") p.ready = !!msg?.ready;
     });
     this.onMessage("settings", (client, msg: ClientMessages["settings"]) => this.handleSettings(client, msg));
     this.onMessage("start", (client) => this.handleStart(client));
-    this.onMessage("tap", (client, msg: ClientMessages["tap"]) => this.handleTap(client.sessionId, msg?.at));
+    this.onMessage("tap", (client, msg: ClientMessages["tap"]) => this.handleTap(this.pid(client), msg?.at));
     this.onMessage("move", (client, msg: ClientMessages["move"]) => {
       if (this.state.phase !== "playing" || !this.minigame) return;
       const x = Number(msg?.x);
       const z = Number(msg?.z);
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-      this.minigame.onInput(client.sessionId, { type: "move", x, z });
+      this.minigame.onInput(this.pid(client), { type: "move", x, z });
     });
     this.onMessage("action", (client, msg: ClientMessages["action"]) => {
       if (this.state.phase === "playing" && this.minigame) {
-        this.minigame.onInput(client.sessionId, { type: "action", kind: msg?.kind === "b" ? "b" : "a" });
+        this.minigame.onInput(this.pid(client), { type: "action", kind: msg?.kind === "b" ? "b" : "a" });
       }
     });
     this.onMessage("vote", (client, msg: ClientMessages["vote"]) => {
       if (this.state.phase === "playing" && this.minigame && typeof msg?.target === "string") {
-        this.minigame.onInput(client.sessionId, { type: "vote", target: msg.target });
+        this.minigame.onInput(this.pid(client), { type: "vote", target: msg.target });
       }
     });
     this.onMessage("askSecret", (client) => {
-      if (this.state.phase !== "lobby" && this.minigame) this.minigame.onInput(client.sessionId, { type: "askSecret" });
+      if (this.state.phase !== "lobby" && this.minigame) this.minigame.onInput(this.pid(client), { type: "askSecret" });
     });
     this.onMessage("addBot", (client) => this.handleAddBot(client));
     this.onMessage("removeBot", (client, msg: ClientMessages["removeBot"]) => this.handleRemoveBot(client, msg));
@@ -93,13 +98,37 @@ export class PartyRoom extends Room<PartyState> {
     console.log(`[room ${this.roomId}] 생성`);
   }
 
+  /** 이 연결이 조종하는 플레이어 id */
+  private pid(client: Client) {
+    return this.sid2pid.get(client.sessionId) ?? client.sessionId;
+  }
+
   onJoin(client: Client, options: JoinOptions) {
+    const nickname = sanitizeNickname(options?.nickname);
+    // 같은 닉네임이 이미 있으면 같은 사람으로 보고 그 자리로 복귀 (점수, 방장 그대로)
+    const same = [...this.state.players.values()].find((p) => !p.isBot && p.nickname === nickname);
+    if (same) {
+      const oldSid = same.sid;
+      this.sid2pid.delete(oldSid);
+      this.pending.get(oldSid)?.reject(new Error("taken over"));
+      this.pending.delete(oldSid);
+      const oldClient = this.clients.find((c) => c.sessionId === oldSid);
+      if (oldClient && oldClient !== client) oldClient.leave(4010);
+      same.sid = client.sessionId;
+      same.connected = true;
+      this.sid2pid.set(client.sessionId, same.id);
+      if (!this.state.hostId) this.setHost(same.id);
+      console.log(`[room ${this.roomId}] 같은 닉네임으로 복귀: ${nickname}`);
+      return;
+    }
     if (this.state.phase !== "lobby") throw new Error("이미 게임이 진행 중인 방입니다");
     if (this.state.players.size >= MAX_PLAYERS) throw new Error("방이 가득 찼습니다 (최대 4명)");
 
     const p = new Player();
     p.id = client.sessionId;
-    p.nickname = sanitizeNickname(options?.nickname);
+    p.sid = client.sessionId;
+    this.sid2pid.set(client.sessionId, p.id);
+    p.nickname = nickname;
     p.color = this.freeColor(options?.color);
     p.joinOrder = this.joinCounter++;
     this.state.players.set(p.id, p);
@@ -109,19 +138,27 @@ export class PartyRoom extends Room<PartyState> {
   }
 
   async onLeave(client: Client, consented: boolean) {
-    const p = this.state.players.get(client.sessionId);
-    if (!p) return;
+    const id = this.sid2pid.get(client.sessionId);
+    const p = id ? this.state.players.get(id) : undefined;
+    // 같은 닉네임으로 이미 다른 연결이 자리를 가져갔으면 무시
+    if (!p || p.sid !== client.sessionId) return;
     p.connected = false;
     if (!consented) {
+      const rec = this.allowReconnection(client, RECONNECT_SECONDS);
+      this.pending.set(client.sessionId, rec);
       try {
-        await this.allowReconnection(client, RECONNECT_SECONDS);
+        await rec;
         p.connected = true;
         console.log(`[room ${this.roomId}] 재접속: ${p.nickname}`);
         return;
       } catch {
-        // 30초 안에 안 돌아옴
+        // 시간 안에 안 돌아왔거나, 같은 닉네임으로 다른 곳에서 들어옴
+      } finally {
+        this.pending.delete(client.sessionId);
       }
+      if (p.sid !== client.sessionId) return;
     }
+    this.sid2pid.delete(client.sessionId);
     this.dropPlayer(p);
   }
 
@@ -133,7 +170,7 @@ export class PartyRoom extends Room<PartyState> {
   // ---------------------------------------------------------------- 로비
 
   private handleProfile(client: Client, msg: ClientMessages["setProfile"]) {
-    const p = this.state.players.get(client.sessionId);
+    const p = this.state.players.get(this.pid(client));
     if (!p || this.state.phase !== "lobby") return;
     if (msg?.nickname !== undefined) p.nickname = sanitizeNickname(msg.nickname);
     if (msg?.color !== undefined && this.isColorFree(msg.color, p.id)) p.color = msg.color;
@@ -204,7 +241,6 @@ export class PartyRoom extends Room<PartyState> {
     this.state.ranking.clear();
     this.state.totalRounds = this.schedule.length;
     this.state.round = 0;
-    this.lock();
     console.log(`[room ${this.roomId}] 시작: ${this.schedule.join(", ")}`);
     this.beginRound();
   }
@@ -277,7 +313,10 @@ export class PartyRoom extends Room<PartyState> {
       solo,
       trio,
       now: () => Date.now(),
-      sendTo: (id, type, msg) => this.clients.find((c) => c.sessionId === id)?.send(type, msg),
+      sendTo: (id, type, msg) => {
+        const sid = this.state.players.get(id)?.sid;
+        this.clients.find((c) => c.sessionId === sid)?.send(type, msg);
+      },
     });
     this.state.gameId = gameId;
     this.state.doubleRound = this.state.settings.doubleLast && this.state.round === this.state.totalRounds;
@@ -383,7 +422,7 @@ export class PartyRoom extends Room<PartyState> {
   }
 
   private isHost(client: Client) {
-    return this.state.hostId === client.sessionId;
+    return this.state.hostId === this.pid(client);
   }
 
   private orderedPlayers(): Player[] {
@@ -405,9 +444,8 @@ export class PartyRoom extends Room<PartyState> {
     return 0;
   }
 
+  /** 방은 잠그지 않음 (게임 중에도 같은 닉네임 복귀가 되도록). 인원/진행 중 제한은 onJoin에서 */
   private updateLock() {
-    if (this.state.phase !== "lobby") return;
-    if (this.state.players.size >= MAX_PLAYERS) this.lock();
-    else this.unlock();
+    // 일부러 비워 둠
   }
 }

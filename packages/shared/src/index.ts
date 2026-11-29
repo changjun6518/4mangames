@@ -54,6 +54,8 @@ export interface MinigameInfo {
   minPlayers: number;
   /** 결과 화면에서 player.value 뒤에 붙는 단위 */
   valueUnit: string;
+  /** 폰 화면 버튼 이름 (첫째 버튼) */
+  actionLabel?: string;
 }
 
 export const MINIGAMES: MinigameInfo[] = [
@@ -66,6 +68,7 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+button",
     minPlayers: 1,
     valueUnit: "초",
+    actionLabel: "점프",
   },
   {
     id: "bomb",
@@ -76,6 +79,7 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+button",
     minPlayers: 2,
     valueUnit: "",
+    actionLabel: "대시",
   },
   {
     id: "crumble",
@@ -86,6 +90,7 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+button",
     minPlayers: 1,
     valueUnit: "초",
+    actionLabel: "돌진",
   },
   {
     id: "fake",

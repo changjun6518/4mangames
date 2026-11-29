@@ -14,6 +14,7 @@ import {
   reconnect,
   reconnectLoop,
   wakeReconnect,
+  onLateReconnect,
   isSocketOpen,
   dropConnection,
   joinRoom as rejoinRoom,
@@ -55,7 +56,7 @@ let askedSecret = false;
     return state;
   },
   get me() {
-    return room?.sessionId;
+    return myId();
   },
   get room() {
     return room;
@@ -125,6 +126,13 @@ function setHtml(html: string) {
 
 // ------------------------------------------------------------------ 그리기
 
+/** 내 플레이어 id: 지금 내 연결(sessionId)이 조종하는 플레이어 (같은 닉네임으로 복귀하면 sessionId와 다를 수 있음) */
+function myId(): string {
+  if (!room || !state) return "";
+  const sid = room.sessionId;
+  return Object.values(state.players).find((p) => p.sid === sid)?.id ?? sid;
+}
+
 function render() {
   if (reconnecting) {
     setHtml(messageScreen("다시 연결하는 중…", reconnecting));
@@ -149,7 +157,7 @@ function render() {
   const s = state;
   const ctx: ViewCtx = {
     secret: secretRound === s.round ? secret : null,
-    me: room.sessionId,
+    me: myId(),
     remainingMs: s.phaseEndsAt ? s.phaseEndsAt - clock.now() : 0,
     shareUrl: `${location.origin}/r/${s.code}`,
   };
@@ -207,6 +215,7 @@ function render() {
     if (s.cue === "flash") navigator.vibrate?.(30);
     lastCueSeq = s.cueSeq;
   }
+  controls.setButtonLabel(info?.actionLabel ?? "점프");
   controls.setMode(
     s.phase === "playing" && info && !(s.gameId === "fake" && s.cue !== "move") ? info.controls : "none",
   );
@@ -267,16 +276,36 @@ async function handleDrop(r: Room, code: number) {
     room = null;
     state = null;
     if (code === 1000 || code >= 4000) {
+      if (code === 4010) toast("다른 기기나 브라우저에서 같은 닉네임으로 들어왔어요");
       clearSession();
       render();
       return;
     }
     reconnecting = "잠시만 기다려 주세요";
     render();
-    const again = await reconnectLoop(token, (left) => {
-      reconnecting = `${left}초 안에 다시 연결을 시도합니다`;
-      render();
+    // 포기한 시도가 늦게 성공하면 그걸로 복귀
+    let adopted = false;
+    onLateReconnect((late) => {
+      if (room || adopted) {
+        late.connection.close();
+        return;
+      }
+      adopted = true;
+      reconnecting = null;
+      attachRoom(late);
+      toast("다시 연결됐어요");
     });
+    const again = await reconnectLoop(
+      token,
+      (left) => {
+        if (adopted) return;
+        reconnecting = `다시 연결하는 중… (${left}초 동안 자리를 지켜 둬요)`;
+        render();
+      },
+      () => adopted,
+    );
+    onLateReconnect(null);
+    if (adopted) return;
     reconnecting = null;
     if (again) {
       attachRoom(again);
@@ -446,7 +475,7 @@ app.addEventListener("click", (e) => {
       return void leave();
   }
   if (!r || !state) return;
-  const me = state.players[r.sessionId];
+  const me = state.players[myId()];
   switch (a) {
     case "color":
       return send(r, "setProfile", { color: Number(el.dataset.color) });
