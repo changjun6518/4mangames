@@ -120,21 +120,12 @@ export class TouchControls {
 
   private move(e: PointerEvent) {
     if (e.pointerId !== this.pointerId) return;
-    let dx = e.clientX - this.origin.x;
-    let dy = e.clientY - this.origin.y;
-    const len = Math.hypot(dx, dy);
-    if (len > STICK_RADIUS) {
-      // 손가락이 멀리 가면 중심이 따라옴
-      const k = (len - STICK_RADIUS) / len;
-      this.origin.x += dx * k;
-      this.origin.y += dy * k;
-      this.base.style.left = `${this.origin.x}px`;
-      this.base.style.top = `${this.origin.y}px`;
-      dx = e.clientX - this.origin.x;
-      dy = e.clientY - this.origin.y;
-    }
-    this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    // 원(중심)은 처음 누른 자리에 고정. 손가락이 멀리 가도 손잡이만 테두리에 붙어 있음
+    const dx = e.clientX - this.origin.x;
+    const dy = e.clientY - this.origin.y;
     const l = Math.hypot(dx, dy);
+    const k = l > STICK_RADIUS ? STICK_RADIUS / l : 1;
+    this.knob.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
     // 작은 흔들림은 무시하고, 조금만 끌어도 금방 최고 속도
     const mag = l < DEAD_ZONE ? 0 : Math.min(1, (l - DEAD_ZONE) / (STICK_RADIUS - DEAD_ZONE - 8));
     // 위/아래/좌/우 근처면 딱 맞춤 (똑바로 달리기 쉽게)
