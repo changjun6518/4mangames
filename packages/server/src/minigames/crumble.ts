@@ -327,7 +327,8 @@ export class Crumble extends Minigame {
 
   isFinished() {
     const alive = this.f.filter((f) => !f.out && !f.falling).length;
-    return this.f.length > 1 ? alive <= 1 : alive === 0;
+    const stillFalling = this.f.some((f) => f.falling && !f.out);
+    return this.settled((this.f.length > 1 ? alive <= 1 : alive === 0) && !stillFalling);
   }
 
   botTick() {

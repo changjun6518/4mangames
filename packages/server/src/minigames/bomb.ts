@@ -229,7 +229,8 @@ export class BombPass extends Minigame {
   }
 
   isFinished() {
-    return this.alive().length <= 1 && !this.holder;
+    // 마지막 폭발로 날아가는 모습까지 보이게
+    return this.settled(this.alive().length <= 1 && !this.holder, 1800);
   }
 
   botTick() {

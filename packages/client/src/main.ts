@@ -50,7 +50,10 @@ let lastCueSeq = -1;
 // 배경음악 + 소리 끄기 버튼
 const music = new Music();
 const muteBtn = document.getElementById("mute") as HTMLButtonElement;
-const paintMute = () => (muteBtn.textContent = music.isMuted() ? "🔇" : "🔊");
+const paintMute = () => {
+  const t = music.isMuted() ? "🔇" : "🔊";
+  if (muteBtn.textContent !== t) muteBtn.textContent = t;
+};
 paintMute();
 muteBtn.addEventListener("click", () => {
   music.toggleMute();
@@ -176,6 +179,8 @@ function render() {
   const info = getMinigameInfo(s.gameId);
   // 게임 중엔 긴박한 음악, 10초 남으면 더 빠르게. 로비/결과는 느긋하게
   const tense = ["intro", "countdown", "playing"].includes(s.phase);
+  music.setHost(s.hostId === ctx.me);
+  paintMute();
   music.set(tense ? "tense" : "calm", s.phase === "playing" && ctx.remainingMs > 0 && ctx.remainingMs < 10000);
   const inGame = ["intro", "countdown", "playing", "roundResult"].includes(s.phase);
   scene.setView(s.phase, inGame && info ? "arena" : "lobby", s.gameId);
@@ -396,7 +401,8 @@ window.addEventListener("focus", checkConnection);
 
 function readNickname() {
   const raw = (document.getElementById("nickname") as HTMLInputElement)?.value ?? "";
-  const nickname = sanitizeNickname(raw);
+  // 이름을 안 적으면 겹치지 않게 번호를 붙임 (같은 이름 = 같은 사람으로 보기 때문)
+  const nickname = raw.trim() ? sanitizeNickname(raw) : localStorage.getItem(NICK_KEY) || `플레이어${Math.floor(Math.random() * 90) + 10}`;
   localStorage.setItem(NICK_KEY, nickname);
   return nickname;
 }
@@ -547,6 +553,34 @@ app.addEventListener("keydown", (e) => {
   if (id === "code") void doJoin();
   if (id === "nickname") void (linkCode ? doJoin() : doCreate());
 });
+
+// ------------------------------------------------------------------ 확대 막기
+// 아이폰 사파리는 user-scalable=no를 무시해서, 버튼을 빠르게 두 번 누르면 화면이 확대됨
+let lastTouchEnd = 0;
+document.addEventListener(
+  "touchend",
+  (e) => {
+    const now = Date.now();
+    // 로비 버튼/체크박스는 빠르게 연달아 눌러도 되게 제외 (거기는 CSS touch-action으로 확대만 막음)
+    const t = e.target as HTMLElement;
+    const ui = t.closest?.("#app button, #app input, #app label, #app [data-action]");
+    if (!ui && now - lastTouchEnd < 350) e.preventDefault();
+    lastTouchEnd = now;
+  },
+  { passive: false },
+);
+document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+for (const ev of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    // 두 손가락 핀치 확대 막기
+    if ((e as TouchEvent).touches.length > 1) e.preventDefault();
+  },
+  { passive: false },
+);
 
 // ------------------------------------------------------------------ 시작
 

@@ -314,7 +314,9 @@ export class Sumo extends Minigame {
   }
 
   isFinished() {
-    return this.f.filter((f) => !f.out && !f.falling).length <= (this.f.length > 1 ? 1 : 0);
+    const alive = this.f.filter((f) => !f.out && !f.falling).length;
+    const stillFalling = this.f.some((f) => f.falling && !f.out);
+    return this.settled(alive <= (this.f.length > 1 ? 1 : 0) && !stillFalling);
   }
 
   botTick() {

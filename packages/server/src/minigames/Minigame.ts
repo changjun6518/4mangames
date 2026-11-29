@@ -60,6 +60,22 @@ export abstract class Minigame {
   /** 끝났을 때 결과. 점수 환산은 하지 않음 */
   abstract result(): RoundResult;
 
+  private settledSince = 0;
+
+  /**
+   * 끝 조건이 holdMs 동안 계속 참이면 true.
+   * 마지막으로 떨어진 사람이 끝까지 떨어지고, 남은 사람이 잠깐 보이도록 바로 끝내지 않음.
+   */
+  protected settled(cond: boolean, holdMs = 1500): boolean {
+    if (!cond) {
+      this.settledSince = 0;
+      return false;
+    }
+    const now = this.ctx.now();
+    if (!this.settledSince) this.settledSince = now;
+    return now - this.settledSince >= holdMs;
+  }
+
   protected player(id: string): Player {
     return this.ctx.state.players.get(id)!;
   }

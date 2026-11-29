@@ -104,10 +104,20 @@ export class PartyRoom extends Room<PartyState> {
   }
 
   onJoin(client: Client, options: JoinOptions) {
-    const nickname = sanitizeNickname(options?.nickname);
-    // 같은 닉네임이 이미 있으면 같은 사람으로 보고 그 자리로 복귀 (점수, 방장 그대로)
+    let nickname = sanitizeNickname(options?.nickname);
+    // 같은 닉네임이 이미 있으면 같은 사람으로 보고 그 자리로 복귀 (점수, 방장 그대로).
+    // 단, 로비에서 그 사람이 지금 접속해 있으면 다른 사람일 가능성이 커서 이름 뒤에 숫자를 붙여 새로 입장
     const same = [...this.state.players.values()].find((p) => !p.isBot && p.nickname === nickname);
-    if (same) {
+    if (same && same.connected && this.state.phase === "lobby") {
+      const taken = new Set([...this.state.players.values()].map((p) => p.nickname));
+      for (let n = 2; n < 100; n++) {
+        const cand = `${nickname.slice(0, 10 - String(n).length)}${n}`;
+        if (!taken.has(cand)) {
+          nickname = cand;
+          break;
+        }
+      }
+    } else if (same) {
       const oldSid = same.sid;
       this.sid2pid.delete(oldSid);
       this.pending.get(oldSid)?.reject(new Error("taken over"));

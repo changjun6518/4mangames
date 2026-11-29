@@ -6,7 +6,8 @@ import { getAudio, unlockAudio } from "./sfx.ts";
 
 type Mood = "off" | "calm" | "tense";
 
-const MUTE_KEY = "party.muted";
+/** 이 기기에서 직접 켜거나 끈 선택 ("on" | "off"). 없으면 방장 폰만 재생 */
+const PREF_KEY = "party.music";
 const LOOKAHEAD = 0.12; // 초
 const TICK_MS = 40;
 
@@ -22,7 +23,12 @@ export class Music {
   private step = 0;
   private nextTime = 0;
   private out: GainNode | null = null;
-  private muted = localStorage.getItem(MUTE_KEY) === "1";
+  private pref = localStorage.getItem(PREF_KEY) as "on" | "off" | null;
+  /** 방장 기기인지 (기본값 결정용). 같은 방 폰들에서 음악이 겹쳐 들리지 않게 기본은 방장만 */
+  private isHost = true;
+  private get muted() {
+    return this.pref ? this.pref === "off" : !this.isHost;
+  }
   private root = 45; // A2 (MIDI)
 
   constructor() {
@@ -34,10 +40,21 @@ export class Music {
   }
 
   toggleMute() {
-    this.muted = !this.muted;
-    localStorage.setItem(MUTE_KEY, this.muted ? "1" : "0");
-    if (this.out) this.out.gain.value = this.muted ? 0 : 0.22;
+    this.pref = this.muted ? "on" : "off";
+    localStorage.setItem(PREF_KEY, this.pref);
+    this.applyGain();
     unlockAudio();
+  }
+
+  /** 방장 여부가 바뀌면 기본 재생 여부도 바뀜 (직접 고른 적 있으면 그대로) */
+  setHost(isHost: boolean) {
+    if (this.isHost === isHost) return;
+    this.isHost = isHost;
+    this.applyGain();
+  }
+
+  private applyGain() {
+    if (this.out) this.out.gain.value = this.muted ? 0 : 0.22;
   }
 
   /** 분위기와 '시간 얼마 안 남음' 여부 */

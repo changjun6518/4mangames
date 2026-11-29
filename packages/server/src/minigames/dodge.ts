@@ -358,7 +358,8 @@ export class Dodge extends Minigame {
 
   isFinished() {
     const alive = this.r.filter((r) => !r.out && !r.falling).length;
-    return this.r.length > 1 ? alive <= 1 : alive === 0;
+    const stillFalling = this.r.some((r) => r.falling && !r.out);
+    return this.settled((this.r.length > 1 ? alive <= 1 : alive === 0) && !stillFalling);
   }
 
   botTick() {
