@@ -805,7 +805,29 @@ export class PartyScene {
 
   // ------------------------------------------------------------------ 카메라와 매 프레임
 
+  /**
+   * 화면이 좁으면(세로 폰) 경기장 좌우가 잘리지 않도록 카메라를 뒤로 뺌.
+   * halfWidth: 화면 가로에 다 들어와야 하는 경기장 반폭(m)
+   */
+  private fit(cam: { pos: THREE.Vector3; look: THREE.Vector3 }, halfWidth: number) {
+    const offset = cam.pos.clone().sub(cam.look);
+    const d = offset.length();
+    const vHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const hHalfTan = Math.tan(vHalf) * this.camera.aspect;
+    // 가까운 쪽 가장자리는 더 넓게 보이므로 여유 1.2배
+    const need = (halfWidth * 1.2) / hHalfTan;
+    if (need > d) cam.pos = cam.look.clone().add(offset.multiplyScalar(need / d));
+    return cam;
+  }
+
   private cameraTarget() {
+    const c = this.cameraTargetRaw();
+    if (this.mode !== "arena") return c;
+    const half = this.crumble ? 6.6 : this.sumo ? 7.3 : this.dodge ? 5.8 : ARENA_RADIUS + 0.3;
+    return this.fit(c, half);
+  }
+
+  private cameraTargetRaw() {
     const portrait = window.innerWidth < window.innerHeight;
     if (this.mode === "arena" && this.crumble) {
       return portrait
