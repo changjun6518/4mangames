@@ -112,6 +112,8 @@ export class PartyRoom extends Room<PartyState> {
     this.onMessage("backToLobby", (client) => this.handleBackToLobby(client));
 
     this.setSimulationInterval((dt) => this.update(dt), TICK_MS);
+    // 상태 전송도 30회/초 (기본 20회)로 해서 남의 움직임이 더 부드럽게
+    this.setPatchRate(1000 / 30);
     console.log(`[room ${this.roomId}] 생성`);
   }
 

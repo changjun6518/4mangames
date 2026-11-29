@@ -16,7 +16,7 @@ const STICK_RADIUS = 44; // px
 const DEAD_ZONE = 5; // px
 /** 위/아래/좌/우에 가까우면 딱 맞춰 줌 (각도, 라디안) */
 const AXIS_SNAP = 0.2;
-const SEND_EVERY_MS = 50;
+const SEND_EVERY_MS = 33;
 
 export class TouchControls {
   private el = document.getElementById("controls")!;
@@ -45,6 +45,12 @@ export class TouchControls {
       this.flush(true);
     });
     setInterval(() => this.flush(), SEND_EVERY_MS);
+  }
+
+  /** 지금 누르고 있는 방향 (화면 예측 이동용) */
+  getVec() {
+    if (this.mode !== "joystick" && this.mode !== "joystick+button" && this.mode !== "joystick+2") return { x: 0, z: 0 };
+    return this.pointerId !== null ? this.vec : this.keyVec;
   }
 
   /** 첫째 버튼 이름 (점프 / 대시 / 돌진) */

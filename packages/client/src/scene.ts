@@ -61,6 +61,12 @@ interface ActorObj {
   meRingBase: number;
   ice: THREE.Mesh;
   windT: number;
+  /** 내 캐릭터 예측 위치 (서버보다 먼저 움직임) */
+  pred: { x: number; z: number } | null;
+  localDashUntil: number;
+  localDashDir: { x: number; z: number };
+  localBlockUntil: number;
+  localJumpAt: number;
   data: SceneActor;
 }
 
@@ -327,6 +333,28 @@ export class PartyScene {
     }
   }
 
+  private localInput = { x: 0, z: 0, speed: 0 };
+
+  /** 내가 지금 누르는 방향과 그 게임의 걷는 속도 (예측 이동용) */
+  setLocalInput(x: number, z: number, speed: number) {
+    this.localInput = { x, z, speed };
+  }
+
+  /** 버튼을 누른 순간 화면에서 바로 보여 줄 동작 (서버 확인을 기다리지 않음) */
+  localAction(fx: "dash" | "jump" | "block") {
+    const me = [...this.actors.values()].find((o) => o.data?.isMe);
+    if (!me) return;
+    const now = performance.now();
+    if (fx === "dash") {
+      const { x, z } = this.localInput;
+      const l = Math.hypot(x, z);
+      const rot = me.body.rotation.y;
+      me.localDashDir = l > 0.2 ? { x: x / l, z: z / l } : { x: Math.sin(rot), z: Math.cos(rot) };
+      me.localDashUntil = now + 200;
+    } else if (fx === "block") me.localBlockUntil = now + 650;
+    else if (fx === "jump" && me.group.position.y < 0.15 && now - me.localJumpAt > 500) me.localJumpAt = now;
+  }
+
   /** 미니게임 경과 시간(초)을 매 프레임 물어볼 함수 */
   /** 밀어내기 아레나 바닥 켜기/끄기 */
   setSumo(on: boolean) {
@@ -587,6 +615,11 @@ export class PartyScene {
       snowHat,
       ice,
       windT: 0,
+      pred: null,
+      localDashUntil: 0,
+      localDashDir: { x: 0, z: 1 },
+      localBlockUntil: 0,
+      localJumpAt: 0,
       shadow,
       meRingBase: 0.02,
       data: null as unknown as SceneActor,
@@ -837,17 +870,54 @@ export class PartyScene {
       let tx: number;
       let tz: number;
       let ty = 0;
+      // 내 캐릭터는 누르는 즉시 먼저 움직이고, 서버 위치로 부드럽게 끌려감 (예측 + 보정)
+      const nowMs = performance.now();
+      const canPredict =
+        this.mode === "arena" &&
+        a.isMe &&
+        (this.phase === "playing" || this.phase === "practice") &&
+        this.localInput.speed > 0 &&
+        !a.stun &&
+        !["fell", "sawed", "crushed", "out", "boom", "frozen", "windup", "finish"].includes(a.flag);
+      if (canPredict) {
+        if (!obj.pred) obj.pred = { x: a.x, z: a.z };
+        let vx = this.localInput.x * this.localInput.speed;
+        let vz = this.localInput.z * this.localInput.speed;
+        if (nowMs < obj.localDashUntil) {
+          vx = obj.localDashDir.x * 12;
+          vz = obj.localDashDir.z * 12;
+        }
+        obj.pred.x += vx * dt;
+        obj.pred.z += vz * dt;
+        const moving = Math.hypot(vx, vz) > 0.1;
+        const k = 1 - Math.exp(-dt * (moving ? 4 : 9));
+        obj.pred.x += (a.x - obj.pred.x) * k;
+        obj.pred.z += (a.z - obj.pred.z) * k;
+        if (Math.hypot(a.x - obj.pred.x, a.z - obj.pred.z) > 2.5) obj.pred = { x: a.x, z: a.z };
+      } else obj.pred = null;
       if (this.mode === "arena") {
-        tx = a.x;
-        tz = a.z;
+        tx = obj.pred ? obj.pred.x : a.x;
+        tz = obj.pred ? obj.pred.z : a.z;
         ty = a.y;
+        // 점프도 누르는 순간 바로 (서버 높이와 둘 중 높은 쪽)
+        if (obj.pred && obj.localJumpAt) {
+          const jt = (nowMs - obj.localJumpAt) / 1000;
+          const localY = jt < 0.7 ? Math.max(0, 7.8 * jt - 12 * jt * jt) : 0;
+          ty = Math.max(ty, localY);
+        }
       } else {
         tx = SLOT_X[obj.slot] ?? 0;
         tz = 0;
         if (this.phase === "final" && a.rank > 0) ty = (5 - a.rank) * 0.35;
       }
-      obj.group.position.x += (tx - obj.group.position.x) * follow;
-      obj.group.position.z += (tz - obj.group.position.z) * follow;
+      if (obj.pred) {
+        // 예측 위치는 이미 부드러우니 그대로
+        obj.group.position.x = tx;
+        obj.group.position.z = tz;
+      } else {
+        obj.group.position.x += (tx - obj.group.position.x) * follow;
+        obj.group.position.z += (tz - obj.group.position.z) * follow;
+      }
       const prevX = obj.group.position.x;
       obj.group.position.y += (ty - obj.group.position.y) * (this.mode === "arena" ? follow : Math.min(1, dt * 4));
       // 착지하면 납작, 위로 뜨면 길쭉
@@ -880,10 +950,16 @@ export class PartyScene {
       obj.feet[1].position.z = 0.05 - step;
 
       // 방향
-      const wantRot = this.mode === "arena" ? a.rot : Math.sin(t * 0.8 + obj.slot) * 0.3;
+      const li = this.localInput;
+      const wantRot =
+        this.mode === "arena"
+          ? obj.pred && Math.hypot(li.x, li.z) > 0.2
+            ? Math.atan2(li.x, li.z)
+            : a.rot
+          : Math.sin(t * 0.8 + obj.slot) * 0.3;
       let dr = wantRot - obj.body.rotation.y;
       dr = Math.atan2(Math.sin(dr), Math.cos(dr));
-      obj.body.rotation.y += dr * Math.min(1, dt * 12);
+      obj.body.rotation.y += dr * Math.min(1, dt * (obj.pred ? 22 : 12));
 
       // 깡총, 기절, 넘어짐
       obj.hop = Math.max(0, obj.hop - dt * 5);
@@ -894,7 +970,7 @@ export class PartyScene {
       obj.body.position.y = (crushed ? 0.12 : 0.7) + hopY + cheer + cheer2 + idle;
       obj.feet.forEach((f) => (f.visible = !crushed));
       // 방어: 방패 + 웅크림, 돌진: 앞으로 기울임
-      obj.shield.visible = a.flag === "block";
+      obj.shield.visible = a.flag === "block" || (a.isMe && performance.now() < obj.localBlockUntil && !a.stun);
       obj.crown.visible = a.role === "crown";
       obj.bombHat.visible = a.role === "bomb";
       // 눈싸움: 들고 있는 눈덩이, 원기옥(머리 위로 커짐), 얼음, 아웃
@@ -928,7 +1004,7 @@ export class PartyScene {
         obj.crown.rotation.y += dt * 1.5;
       }
       if (a.flag === "block") obj.shield.scale.setScalar(1 + Math.sin(t * 20) * 0.04);
-      const lean = a.flag === "dash" ? 0.5 : 0;
+      const lean = a.flag === "dash" || (a.isMe && performance.now() < obj.localDashUntil) ? 0.5 : 0;
       obj.body.rotation.x += (lean - obj.body.rotation.x) * Math.min(1, dt * 18);
 
       obj.stars.visible = a.stun;

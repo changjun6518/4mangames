@@ -58,6 +58,10 @@ export interface MinigameInfo {
   valueUnit: string;
   /** 폰 화면 버튼 이름 (첫째 버튼) */
   actionLabel?: string;
+  /** 걷는 속도 (내 캐릭터를 화면에서 먼저 움직이는 예측용, 서버 값과 같게) */
+  moveSpeed?: number;
+  /** 버튼을 눌렀을 때 화면에서 바로 보여 줄 동작 */
+  actionFx?: { a?: "dash" | "jump"; b?: "block" };
 }
 
 export const MINIGAMES: MinigameInfo[] = [
@@ -70,6 +74,8 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+button",
     minPlayers: 1,
     valueUnit: "초",
+    moveSpeed: 5.8,
+    actionFx: { a: "jump" },
     actionLabel: "점프",
   },
   {
@@ -81,6 +87,8 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+button",
     minPlayers: 2,
     valueUnit: "",
+    moveSpeed: 5,
+    actionFx: { a: "dash" },
     actionLabel: "대시",
   },
   {
@@ -92,6 +100,8 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+button",
     minPlayers: 1,
     valueUnit: "초",
+    moveSpeed: 4.6,
+    actionFx: { a: "dash" },
     actionLabel: "돌진",
   },
   {
@@ -103,6 +113,8 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick",
     minPlayers: 3,
     valueUnit: "",
+    moveSpeed: 4.8,
+    actionFx: {},
   },
   {
     id: "snow",
@@ -113,6 +125,8 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+button",
     minPlayers: 2,
     valueUnit: "점",
+    moveSpeed: 5,
+    actionFx: {},
     actionLabel: "던지기",
   },
   {
@@ -124,6 +138,8 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+2",
     minPlayers: 2,
     valueUnit: "초",
+    moveSpeed: 5,
+    actionFx: { a: "dash", b: "block" },
   },
   {
     id: "sumo",
@@ -134,6 +150,8 @@ export const MINIGAMES: MinigameInfo[] = [
     controls: "joystick+2",
     minPlayers: 1,
     valueUnit: "",
+    moveSpeed: 5,
+    actionFx: { a: "dash", b: "block" },
   },
 ];
 

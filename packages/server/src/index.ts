@@ -38,7 +38,10 @@ if (hasClientBuild) {
 }
 
 const server = http.createServer(app);
-const gameServer = new Server({ transport: new WebSocketTransport({ server }), greet: false });
+const transport = new WebSocketTransport({ server });
+// 테스트용: SIM_LATENCY=150 처럼 주면 네트워크 지연을 흉내 냄 (먼 서버에서의 손맛 확인)
+if (process.env.SIM_LATENCY) transport.simulateLatency(Number(process.env.SIM_LATENCY));
+const gameServer = new Server({ transport, greet: false });
 gameServer.define(ROOM_NAME, PartyRoom);
 gameServer.define("hub", HubRoom);
 

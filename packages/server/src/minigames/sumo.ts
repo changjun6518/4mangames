@@ -54,6 +54,8 @@ interface Fighter {
   stunnedUntil: number;
   /** 이번 돌진에서 이미 맞힌 상대 */
   hitThisDash: Set<string>;
+  /** 쿨타임/기절 중에 누른 버튼 (0.3초 안에 가능해지면 실행) */
+  queued: { kind: "a" | "b"; at: number } | null;
   falling: boolean;
   out: boolean;
   outAt: number;
@@ -96,6 +98,7 @@ export class Sumo extends Minigame {
         blockReadyAt: 0,
         stunnedUntil: 0,
         hitThisDash: new Set(),
+        queued: null,
         falling: false,
         out: false,
         outAt: 0,
@@ -123,8 +126,17 @@ export class Sumo extends Minigame {
       f.inZ = input.z * k;
       return;
     }
-    if (input.type !== "action" || now < f.stunnedUntil) return;
-    if (input.kind === "a" && now >= f.dashReadyAt && now >= f.blockUntil) {
+    if (input.type !== "action") return;
+    // 기절 중이거나 쿨타임이 곧 끝나면 입력을 잠깐 기억했다가 바로 실행 (눌렀는데 안 나가는 느낌 방지)
+    if (now < f.stunnedUntil || (input.kind === "a" && now < f.dashReadyAt) || (input.kind === "b" && now < f.blockReadyAt)) {
+      f.queued = { kind: input.kind, at: now };
+      return;
+    }
+    this.doAction(f, input.kind, now);
+  }
+
+  private doAction(f: Fighter, kind: "a" | "b", now: number) {
+    if (kind === "a" && now >= f.dashReadyAt && now >= f.blockUntil) {
       // 조이스틱 방향으로, 안 누르고 있으면 바라보는 방향으로 돌진
       if (Math.hypot(f.inX, f.inZ) > 0.2) f.rot = Math.atan2(f.inX, f.inZ);
       f.dashUntil = now + DASH_MS;
@@ -132,7 +144,7 @@ export class Sumo extends Minigame {
       f.hitThisDash.clear();
       f.vx = Math.sin(f.rot) * DASH_SPEED;
       f.vz = Math.cos(f.rot) * DASH_SPEED;
-    } else if (input.kind === "b" && now >= f.blockReadyAt && now >= f.dashUntil) {
+    } else if (kind === "b" && now >= f.blockReadyAt && now >= f.dashUntil) {
       f.blockUntil = now + BLOCK_MS;
       f.blockReadyAt = now + BLOCK_COOLDOWN_MS;
     }
@@ -140,6 +152,15 @@ export class Sumo extends Minigame {
 
   tick(dtMs: number) {
     const now = this.ctx.now();
+    for (const f of this.f) {
+      if (!f.queued) continue;
+      if (now - f.queued.at > 300) f.queued = null;
+      else if (now >= f.stunnedUntil && now >= (f.queued.kind === "a" ? f.dashReadyAt : f.blockReadyAt)) {
+        const k = f.queued.kind;
+        f.queued = null;
+        this.doAction(f, k, now);
+      }
+    }
     const t = (now - this.t0) / 1000;
     const dt = dtMs / 1000;
     const radius = sumoRadius(t);
@@ -262,7 +283,9 @@ export class Sumo extends Minigame {
     const blocking = now < victim.blockUntil;
     // 막는 쪽이 공격자를 바라보고 있는지 (정면 방어)
     const facing = Math.sin(victim.rot) * -nx + Math.cos(victim.rot) * -nz;
-    if (blocking && facing > 0.2) {
+    // 방어 중이면 거의 모든 방향에서 되받아치기 (바로 뒤만 아님). 막는 순간 공격자 쪽으로 몸을 돌림
+    if (blocking) victim.rot = Math.atan2(-nx, -nz);
+    if (blocking && facing > -0.6) {
       // 되받아치기: 돌진한 쪽이 크게 튕겨 나가고 잠깐 기절
       this.knock(attacker, -nx, -nz, PARRY_KNOCK, PARRY_STUN_MS, now, victim.id);
       attacker.dashUntil = 0;

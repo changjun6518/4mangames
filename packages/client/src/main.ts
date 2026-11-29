@@ -49,7 +49,11 @@ const clock = new ServerClock();
 const controls = new TouchControls({
   onTap: () => room?.send("tap", { at: clock.now() }),
   onMove: (x, z) => room?.send("move", { x, z }),
-  onAction: (kind) => room?.send("action", { kind }),
+  onAction: (kind) => {
+    room?.send("action", { kind });
+    const fx = getMinigameInfo(state?.gameId ?? "")?.actionFx?.[kind];
+    if (fx) scene.localAction(fx);
+  },
 });
 let lastCueSeq = -1;
 // 로비(접속자 + 방 목록)
@@ -114,6 +118,21 @@ function paintReadyBtn(s: StateView | null, me: string) {
   if (readyBtn.textContent !== text) readyBtn.textContent = text;
   readyBtn.classList.toggle("on", ready);
 }
+
+// 내가 누르는 방향을 매 프레임 장면에 알려 줌 (예측 이동)
+requestAnimationFrame(function feedInput() {
+  const v = controls.getVec();
+  const info = getMinigameInfo(state?.gameId ?? "");
+  // 들고 있으면 느려지는 게임 (폭탄은 빨라짐)
+  const me = state && room ? state.players[myId()] : null;
+  let speed = info?.moveSpeed ?? 0;
+  if (me?.role === "crown") speed = 4.2;
+  if (me?.role === "snow") speed = 4.3;
+  if (me?.role === "bomb") speed = 5.8;
+  if (me?.flag === "block") speed = 1.4;
+  scene.setLocalInput(v.x, v.z, speed);
+  requestAnimationFrame(feedInput);
+});
 
 // 배경음악 + 소리 끄기 버튼
 const music = new Music();
