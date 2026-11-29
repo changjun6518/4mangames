@@ -173,6 +173,8 @@ export interface ClientMessages {
   askSecret: Record<string, never>;
   addBot: Record<string, never>;
   removeBot: { id: string };
+  /** 방장이 다른 사람을 내보내기 */
+  kick: { id: string };
   backToLobby: Record<string, never>;
   ping: { t: number };
 }

@@ -357,3 +357,4 @@ body[data-phase="practice"] .banner { bottom: auto; top: 140px; }
 .st-label { margin-left: auto; font-size: 12px; color: #777; }
 .empty { color: #999; text-align: center; padding: 12px; }
 .room-name { width: 100%; font-size: 20px; font-weight: 900; }
+.mini.kick { background: #ffe0e0; color: #c33; }

@@ -189,7 +189,12 @@ export function lobbyScreen(s: StateView, ctx: ViewCtx) {
     const p = players[i];
     if (!p) return `<li class="slot empty">기다리는 중…</li>`;
     const status = p.isHost ? '<span class="status host">호스트</span>' : p.ready ? '<span class="status ok">준비 완료</span>' : '<span class="status">대기</span>';
-    const remove = isHost && p.isBot ? `<button class="mini" data-action="removeBot" data-id="${p.id}">빼기</button>` : "";
+    const remove =
+      isHost && p.isBot
+        ? `<button class="mini" data-action="removeBot" data-id="${p.id}">빼기</button>`
+        : isHost && !p.isHost
+          ? `<button class="mini kick" data-action="kick" data-id="${p.id}" data-name="${esc(p.nickname)}">내보내기</button>`
+          : "";
     return `<li class="slot ${p.ready || p.isHost ? "ready" : ""}">${nameTag(p, ctx.me)} ${status} ${remove}</li>`;
   }).join("");
 

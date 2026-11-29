@@ -99,6 +99,7 @@ export class PartyRoom extends Room<PartyState> {
       const p = this.state.players.get(this.pid(client));
       if (p && this.state.phase === "practice") p.practiceReady = !!msg?.ready;
     });
+    this.onMessage("kick", (client, msg: ClientMessages["kick"]) => this.handleKick(client, msg));
     this.onMessage("addBot", (client) => this.handleAddBot(client));
     this.onMessage("removeBot", (client, msg: ClientMessages["removeBot"]) => this.handleRemoveBot(client, msg));
     this.onMessage("backToLobby", (client) => this.handleBackToLobby(client));
@@ -215,6 +216,24 @@ export class PartyRoom extends Room<PartyState> {
     p.joinOrder = this.joinCounter++;
     this.state.players.set(p.id, p);
     this.updateLock();
+  }
+
+  /** 방장이 다른 사람(끊긴 사람 포함)을 내보냄 */
+  private handleKick(client: Client, msg: ClientMessages["kick"]) {
+    if (!this.isHost(client)) return;
+    const p = this.state.players.get(msg?.id);
+    if (!p || p.isBot || p.id === this.state.hostId) return;
+    const sid = p.sid;
+    this.sid2pid.delete(sid);
+    this.pending.get(sid)?.reject(new Error("kicked"));
+    this.pending.delete(sid);
+    this.clients.find((c) => c.sessionId === sid)?.leave(4012);
+    p.sid = "";
+    p.connected = false;
+    if (this.state.phase === "lobby") {
+      this.state.players.delete(p.id);
+    } // 게임 중이면 판이 끝날 때까지 자리만 두고(끊김 처리), 로비로 돌아갈 때 정리됨
+    console.log(`[room ${this.roomId}] 내보냄: ${p.nickname}`);
   }
 
   private handleRemoveBot(client: Client, msg: ClientMessages["removeBot"]) {

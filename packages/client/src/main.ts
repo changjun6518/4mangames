@@ -382,7 +382,11 @@ async function handleDrop(r: Room, code: number) {
     state = null;
     if (code === 1000 || code >= 4000) {
       if (code === 4011) toast("다른 기기나 브라우저에서 같은 닉네임으로 들어왔어요");
+      if (code === 4012) toast("방장이 방에서 내보냈어요");
       clearSession();
+      // 방 링크로 들어왔어도 이제 그 방엔 없으니 첫 주소로
+      linkCode = "";
+      history.replaceState(null, "", "/");
       render();
       if (code !== 4011 && localStorage.getItem(NICK_KEY)) void enterHub();
       return;
@@ -671,6 +675,9 @@ app.addEventListener("click", (e) => {
       return send(r, "addBot", {});
     case "removeBot":
       return send(r, "removeBot", { id: el.dataset.id! });
+    case "kick":
+      if (confirm(`${el.dataset.name}님을 방에서 내보낼까요?`)) send(r, "kick", { id: el.dataset.id! });
+      return;
     case "start":
       return send(r, "start", {});
     case "backToLobby":
