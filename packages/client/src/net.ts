@@ -132,6 +132,8 @@ export function send<K extends keyof ClientMessages>(room: Room, type: K, msg: C
 /** 서버 시계 - 내 시계 (ms). ping 몇 번으로 왕복이 가장 짧은 값 사용 */
 export class ServerClock {
   offset = 0;
+  /** 가장 짧았던 왕복 시간(ms) */
+  rtt = 100;
   /** 마지막으로 pong을 받은 시각 (연결 살아 있는지 확인용) */
   lastPong = 0;
   private best = Infinity;
@@ -144,6 +146,7 @@ export class ServerClock {
       const rtt = now - msg.t;
       if (rtt < this.best) {
         this.best = rtt;
+        this.rtt = rtt;
         this.offset = msg.server - (msg.t + rtt / 2);
       }
     });

@@ -130,7 +130,10 @@ requestAnimationFrame(function feedInput() {
   if (me?.role === "snow") speed = 4.3;
   if (me?.role === "bomb") speed = 5.8;
   if (me?.flag === "block") speed = 1.4;
+  // 디버그: 주소에 ?nopredict 를 붙이면 예측 이동 끔 (비교용)
+  if (location.search.includes("nopredict")) speed = 0;
   scene.setLocalInput(v.x, v.z, speed);
+  scene.setLatency(clock.rtt);
   requestAnimationFrame(feedInput);
 });
 
@@ -219,9 +222,37 @@ function toast(msg: string) {
   (toast as any)._t = setTimeout(() => (toastEl.hidden = true), 3000);
 }
 
+let lastWriteAt = 0;
+let pendingHtml: string | null = null;
+let pendingTimer = 0;
+
+/**
+ * 화면 글자(HUD) 다시 그리기. 게임 중엔 상태가 초당 30번 오는데 매번 다시 그리면 폰이 버벅거려서
+ * 게임/연습 중에는 초당 최대 10번만 그림 (캐릭터 움직임은 3D 장면이 따로 매 프레임 그림)
+ */
 function setHtml(html: string) {
-  if (html === lastHtml) return;
+  if (html === lastHtml && pendingHtml === null) return;
+  const busyPhase = document.body.dataset.phase === "playing" || document.body.dataset.phase === "practice";
+  const now = performance.now();
+  if (busyPhase && now - lastWriteAt < 100) {
+    pendingHtml = html;
+    if (!pendingTimer) {
+      pendingTimer = window.setTimeout(() => {
+        pendingTimer = 0;
+        const h = pendingHtml;
+        pendingHtml = null;
+        if (h !== null && h !== lastHtml) writeHtml(h);
+      }, 100 - (now - lastWriteAt));
+    }
+    return;
+  }
+  pendingHtml = null;
+  if (html !== lastHtml) writeHtml(html);
+}
+
+function writeHtml(html: string) {
   lastHtml = html;
+  lastWriteAt = performance.now();
   app.innerHTML = html;
 }
 

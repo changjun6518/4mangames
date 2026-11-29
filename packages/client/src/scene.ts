@@ -63,6 +63,8 @@ interface ActorObj {
   windT: number;
   /** 내 캐릭터 예측 위치 (서버보다 먼저 움직임) */
   pred: { x: number; z: number } | null;
+  /** 서버 위치를 부드럽게 만든 값 (30번/초로 오는 계단을 없앰) */
+  srv: { x: number; z: number } | null;
   localDashUntil: number;
   localDashDir: { x: number; z: number };
   localBlockUntil: number;
@@ -334,6 +336,13 @@ export class PartyScene {
   }
 
   private localInput = { x: 0, z: 0, speed: 0 };
+  /** 내 입력이 서버 위치에 반영되기까지 걸리는 시간(초) 추정 */
+  private lead = 0.12;
+
+  setLatency(rttMs: number) {
+    // 입력이 서버에 가는 시간(왕복의 절반) + 서버 틱/전송 간격 정도
+    this.lead = Math.min(0.4, rttMs / 2000 + 0.05);
+  }
 
   /** 내가 지금 누르는 방향과 그 게임의 걷는 속도 (예측 이동용) */
   setLocalInput(x: number, z: number, speed: number) {
@@ -618,6 +627,7 @@ export class PartyScene {
       ice,
       windT: 0,
       pred: null,
+      srv: null,
       localDashUntil: 0,
       localDashDir: { x: 0, z: 1 },
       localBlockUntil: 0,
@@ -911,14 +921,22 @@ export class PartyScene {
         }
         obj.pred.x += vx * dt;
         obj.pred.z += vz * dt;
-        const moving = Math.hypot(vx, vz) > 0.1;
-        // 서버와 많이 벌어지면(밀려남 등) 빨리 따라잡음
-        const err = Math.hypot(a.x - obj.pred.x, a.z - obj.pred.z);
-        const k = 1 - Math.exp(-dt * (err > 0.8 ? 14 : moving ? 4 : 9));
-        obj.pred.x += (a.x - obj.pred.x) * k;
-        obj.pred.z += (a.z - obj.pred.z) * k;
+        // 서버 위치는 조금 늦게 오므로, "서버 위치 + 그동안 내가 더 간 거리"를 목표로 아주 살살 맞춤.
+        // (늦은 서버 위치로 바로 당기면 걷는 내내 뒤로 끌려 버벅거림)
+        if (!obj.srv) obj.srv = { x: a.x, z: a.z };
+        const ks = 1 - Math.exp(-dt * 20);
+        obj.srv.x += (a.x - obj.srv.x) * ks;
+        obj.srv.z += (a.z - obj.srv.z) * ks;
+        const tgtX = obj.srv.x + vx * this.lead;
+        const tgtZ = obj.srv.z + vz * this.lead;
+        const k = 1 - Math.exp(-dt * 3);
+        obj.pred.x += (tgtX - obj.pred.x) * k;
+        obj.pred.z += (tgtZ - obj.pred.z) * k;
         if (Math.hypot(a.x - obj.pred.x, a.z - obj.pred.z) > 2.5) obj.pred = { x: a.x, z: a.z };
-      } else obj.pred = null;
+      } else {
+        obj.pred = null;
+        obj.srv = null;
+      }
       if (this.mode === "arena") {
         tx = obj.pred ? obj.pred.x : a.x;
         tz = obj.pred ? obj.pred.z : a.z;
