@@ -18,7 +18,7 @@ import {
 import { PartyState, Player } from "./schema.ts";
 import { buildSchedule, assignTeams, pickSolo } from "../core/schedule.ts";
 import { pointsForRound, rankStandings, roundTopIds, compareStandings, type Standing } from "../core/scoring.ts";
-import type { Minigame } from "../minigames/Minigame.ts";
+import type { Minigame, MinigameContext } from "../minigames/Minigame.ts";
 import { MINIGAME_FACTORIES } from "../minigames/registry.ts";
 
 const TICK_MS = 1000 / 30;
@@ -49,6 +49,10 @@ export class PartyRoom extends Room<PartyState> {
   private pending = new Map<string, { reject: Function }>();
   private schedule: string[] = [];
   private minigame: Minigame | null = null;
+  /** 연습 라운지에서 돌아가는 연습용 미니게임 (점수 없음) */
+  private practice: Minigame | null = null;
+  private practiceOutSince = 0;
+  private roundCtx: Omit<MinigameContext, "state" | "now" | "sendTo"> | null = null;
   private lastSoloId: string | null = null;
   private tapTimes = new Map<string, number[]>();
 
@@ -71,24 +75,25 @@ export class PartyRoom extends Room<PartyState> {
     this.onMessage("start", (client) => this.handleStart(client));
     this.onMessage("tap", (client, msg: ClientMessages["tap"]) => this.handleTap(this.pid(client), msg?.at));
     this.onMessage("move", (client, msg: ClientMessages["move"]) => {
-      if (this.state.phase !== "playing" || !this.minigame) return;
+      const mg = this.active();
+      if (!mg) return;
       const x = Number(msg?.x);
       const z = Number(msg?.z);
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-      this.minigame.onInput(this.pid(client), { type: "move", x, z });
+      mg.onInput(this.pid(client), { type: "move", x, z });
     });
     this.onMessage("action", (client, msg: ClientMessages["action"]) => {
-      if (this.state.phase === "playing" && this.minigame) {
-        this.minigame.onInput(this.pid(client), { type: "action", kind: msg?.kind === "b" ? "b" : "a" });
-      }
+      this.active()?.onInput(this.pid(client), { type: "action", kind: msg?.kind === "b" ? "b" : "a" });
     });
     this.onMessage("vote", (client, msg: ClientMessages["vote"]) => {
-      if (this.state.phase === "playing" && this.minigame && typeof msg?.target === "string") {
-        this.minigame.onInput(this.pid(client), { type: "vote", target: msg.target });
-      }
+      if (typeof msg?.target === "string") this.active()?.onInput(this.pid(client), { type: "vote", target: msg.target });
     });
     this.onMessage("askSecret", (client) => {
-      if (this.state.phase !== "lobby" && this.minigame) this.minigame.onInput(this.pid(client), { type: "askSecret" });
+      this.active()?.onInput(this.pid(client), { type: "askSecret" });
+    });
+    this.onMessage("practiceReady", (client, msg: ClientMessages["practiceReady"]) => {
+      const p = this.state.players.get(this.pid(client));
+      if (p && this.state.phase === "practice") p.practiceReady = !!msg?.ready;
     });
     this.onMessage("addBot", (client) => this.handleAddBot(client));
     this.onMessage("removeBot", (client, msg: ClientMessages["removeBot"]) => this.handleRemoveBot(client, msg));
@@ -308,30 +313,94 @@ export class PartyRoom extends Room<PartyState> {
       trio.forEach((id) => (this.state.players.get(id)!.role = "trio"));
     }
 
-    this.minigame = MINIGAME_FACTORIES[gameId]({
+    this.roundCtx = { players: ids, bots: players.filter((p) => p.isBot).map((p) => p.id), teams, solo, trio };
+    this.state.gameId = gameId;
+    this.state.doubleRound = this.state.settings.doubleLast && this.state.round === this.state.totalRounds;
+    this.state.gameText = "";
+    this.minigame = null;
+    // 연습 라운지: 설명을 보며 연습 플레이, 모두 준비완료를 누르면 진짜 시작
+    for (const p of players) p.practiceReady = p.isBot;
+    this.startPractice();
+    this.setPhase("practice", PHASE_MS.practice);
+  }
+
+  /** 지금 입력을 받을 미니게임 */
+  private active(): Minigame | null {
+    if (this.state.phase === "playing") return this.minigame;
+    if (this.state.phase === "practice") return this.practice;
+    return null;
+  }
+
+  private makeMinigame(): Minigame {
+    return MINIGAME_FACTORIES[this.state.gameId]({
+      ...this.roundCtx!,
       state: this.state,
-      players: ids,
-      bots: players.filter((p) => p.isBot).map((p) => p.id),
-      teams,
-      solo,
-      trio,
       now: () => Date.now(),
       sendTo: (id, type, msg) => {
         const sid = this.state.players.get(id)?.sid;
         this.clients.find((c) => c.sessionId === sid)?.send(type, msg);
       },
     });
-    this.state.gameId = gameId;
-    this.state.doubleRound = this.state.settings.doubleLast && this.state.round === this.state.totalRounds;
-    this.state.gameText = "";
-    this.minigame.setup();
-    this.setPhase("intro", PHASE_MS.intro);
+  }
+
+  /** 미니게임이 쓰는 상태를 판 시작 전 모양으로 (팀/역할은 유지) */
+  private resetGameState() {
+    for (const p of this.state.players.values()) {
+      p.value = 0;
+      p.x = 0;
+      p.y = 0;
+      p.z = 0;
+      p.rot = 0;
+      p.stun = false;
+      p.flag = "";
+      p.react = 0;
+      if (p.role !== "solo" && p.role !== "trio") p.role = "";
+    }
+    this.state.items.clear();
+    this.state.cue = "";
+    this.state.gameData = "";
+    this.state.gameT0 = 0;
+  }
+
+  private startPractice() {
+    this.resetGameState();
+    this.practice = this.makeMinigame();
+    this.practice.setup();
+    this.practice.start();
+  }
+
+  private allPracticeReady() {
+    const humans = [...this.state.players.values()].filter((p) => !p.isBot && p.connected);
+    return humans.length > 0 && humans.every((p) => p.practiceReady);
   }
 
   private update(dt: number) {
     const phase = this.state.phase as Phase;
     const now = Date.now();
 
+    if (phase === "practice") {
+      if (this.practice) {
+        this.practice.botTick(dt);
+        this.practice.tick(dt);
+        // 연습 한 판이 끝나거나, 사람들이 다 탈락했으면 (봇만 남음) 잠깐 뒤 다시 처음부터
+        const humans = [...this.state.players.values()].filter((p) => !p.isBot && p.connected);
+        const humansOut = humans.length > 0 && humans.every((p) => ["fell", "sawed", "crushed", "out", "boom"].includes(p.flag));
+        if (humansOut && !this.practiceOutSince) this.practiceOutSince = now;
+        if (!humansOut) this.practiceOutSince = 0;
+        if (this.practice.isFinished() || (this.practiceOutSince && now - this.practiceOutSince > 2000)) {
+          this.practiceOutSince = 0;
+          this.startPractice();
+        }
+      }
+      if (this.allPracticeReady() || now >= this.state.phaseEndsAt) {
+        this.practice = null;
+        this.resetGameState();
+        this.minigame = this.makeMinigame();
+        this.minigame.setup();
+        this.setPhase("countdown", PHASE_MS.countdown);
+      }
+      return;
+    }
     if (phase === "playing" && this.minigame) {
       this.minigame.botTick(dt);
       this.minigame.tick(dt);
@@ -384,7 +453,8 @@ export class PartyRoom extends Room<PartyState> {
   }
 
   private handleTap(playerId: string, at?: number) {
-    if (this.state.phase !== "playing" || !this.minigame) return;
+    const mg = this.active();
+    if (!mg) return;
     // S5 연타 속도 제한: 초당 15회
     const now = Date.now();
     const times = (this.tapTimes.get(playerId) ?? []).filter((t) => now - t < 1000);
@@ -393,7 +463,7 @@ export class PartyRoom extends Room<PartyState> {
     this.tapTimes.set(playerId, times);
     const sent = Number(at);
     const tapAt = Number.isFinite(sent) ? Math.min(now, Math.max(now - MAX_LAG_COMP_MS, sent)) : now;
-    this.minigame.onInput(playerId, { type: "tap", at: tapAt });
+    mg.onInput(playerId, { type: "tap", at: tapAt });
   }
 
   // ---------------------------------------------------------------- 도우미

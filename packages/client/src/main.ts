@@ -32,6 +32,7 @@ import {
   messageScreen,
   orderedPlayers,
   playingScreen,
+  practiceScreen,
   roundResultScreen,
   type StateView,
   type ViewCtx,
@@ -47,6 +48,27 @@ const controls = new TouchControls({
   onAction: (kind) => room?.send("action", { kind }),
 });
 let lastCueSeq = -1;
+// 연습 라운지의 준비완료 버튼 (조작 레이어보다 위에 있어야 눌림)
+const readyBtn = document.getElementById("practice-ready") as HTMLButtonElement;
+function togglePracticeReady() {
+  if (!room || !state || state.phase !== "practice") return;
+  const me = state.players[myId()];
+  room.send("practiceReady", { ready: !me?.practiceReady });
+}
+readyBtn.addEventListener("click", togglePracticeReady);
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && state?.phase === "practice" && (e.target as HTMLElement)?.tagName !== "INPUT") togglePracticeReady();
+});
+function paintReadyBtn(s: StateView | null, me: string) {
+  const show = !!s && s.phase === "practice";
+  readyBtn.hidden = !show;
+  if (!show || !s) return;
+  const ready = !!s.players[me]?.practiceReady;
+  const text = ready ? "준비완료 ✓ (취소하려면 다시 누르기)" : "다 익혔으면 준비완료!";
+  if (readyBtn.textContent !== text) readyBtn.textContent = text;
+  readyBtn.classList.toggle("on", ready);
+}
+
 // 배경음악 + 소리 끄기 버튼
 const music = new Music();
 const muteBtn = document.getElementById("mute") as HTMLButtonElement;
@@ -152,6 +174,7 @@ function render() {
     return;
   }
   if (!room || !state) {
+    paintReadyBtn(null, "");
     music.set("calm");
     scene.setView("home", "lobby", "");
     scene.setActors([]);
@@ -178,11 +201,11 @@ function render() {
 
   const info = getMinigameInfo(s.gameId);
   // 게임 중엔 긴박한 음악, 10초 남으면 더 빠르게. 로비/결과는 느긋하게
-  const tense = ["intro", "countdown", "playing"].includes(s.phase);
+  const tense = ["countdown", "playing"].includes(s.phase);
   music.setHost(s.hostId === ctx.me);
   paintMute();
   music.set(tense ? "tense" : "calm", s.phase === "playing" && ctx.remainingMs > 0 && ctx.remainingMs < 10000);
-  const inGame = ["intro", "countdown", "playing", "roundResult"].includes(s.phase);
+  const inGame = ["intro", "practice", "countdown", "playing", "roundResult"].includes(s.phase);
   scene.setView(s.phase, inGame && info ? "arena" : "lobby", s.gameId);
   scene.setActors(
     orderedPlayers(s).map((p) => ({
@@ -241,9 +264,10 @@ function render() {
   }
   controls.setButtonLabel(info?.actionLabel ?? "점프");
   controls.setMode(
-    s.phase === "playing" && info && !(s.gameId === "fake" && s.cue !== "move") ? info.controls : "none",
+    (s.phase === "playing" || s.phase === "practice") && info && !(s.gameId === "fake" && s.cue !== "move") ? info.controls : "none",
   );
 
+  paintReadyBtn(s, ctx.me);
   document.body.dataset.phase = s.phase;
   switch (s.phase) {
     case "lobby":
@@ -252,6 +276,8 @@ function render() {
       return setHtml(introScreen(s, ctx));
     case "countdown":
       return setHtml(countdownScreen(s, ctx));
+    case "practice":
+      return setHtml(practiceScreen(s, ctx));
     case "playing":
       return setHtml(playingScreen(s, ctx));
     case "roundResult":

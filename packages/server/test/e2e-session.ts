@@ -52,6 +52,11 @@ async function main() {
   // 플레이 중이면 아무렇게나 움직이고 가끔 탭
   const timers = all.map((r, i) =>
     setInterval(() => {
+      if (r.state.phase === "practice") {
+        const me = [...r.state.players.values()].find((p: any) => p.sid === r.sessionId);
+        if (me && !me.practiceReady) r.send("practiceReady", { ready: true });
+        return;
+      }
       if (r.state.phase !== "playing") return;
       const a = Math.random() * Math.PI * 2;
       r.send("move", { x: Math.cos(a), z: Math.sin(a) });

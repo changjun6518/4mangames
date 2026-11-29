@@ -295,3 +295,38 @@ input[type="checkbox"] { width: 20px; height: 20px; }
 /* 더블탭 확대 막기: 버튼과 조작 영역은 탭만 받음 */
 button, .act-btn, #controls, #mute { touch-action: manipulation; }
 #controls { touch-action: none; }
+
+/* ---- 연습 라운지 */
+.practice-card {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(94vw, 560px); background: rgba(255, 255, 255, 0.92); color: #1b1f3b; border-radius: 16px;
+  padding: 10px 14px; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,0.2); z-index: 4;
+}
+.practice-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 18px; }
+.practice-tag { margin-left: auto; font-size: 12px; font-weight: 800; color: #ff8c42; }
+.practice-desc { margin: 6px 0 2px; font-size: 14px; line-height: 1.4; }
+.practice-howto { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: #3d8bff; }
+.ready-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ready-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; background: #eceef6; font-size: 13px; font-weight: 700; }
+.ready-chip.on { background: #d9f7e6; color: #1a8a4f; }
+#practice-ready {
+  position: fixed; left: 50%; transform: translateX(-50%); top: max(74px, calc(env(safe-area-inset-top) + 64px)); z-index: 25;
+  font-size: 18px; font-weight: 900; padding: 12px 22px; border-radius: 99px; background: #2ec27e; color: #fff;
+  box-shadow: 0 5px 0 #1d8a57; animation: readyPulse 1.2s infinite;
+}
+#practice-ready.on { background: #e8e9f3; color: #1b1f3b; box-shadow: 0 5px 0 #b9bbd0; animation: none; }
+#practice-ready[hidden] { display: none; }
+@keyframes readyPulse { 50% { transform: translateX(-50%) scale(1.06); } }
+/* 연습 중엔 게임 배너를 카드 위로 */
+body[data-phase="practice"] .banner { bottom: auto; top: 140px; }
+/* 폰 세로: 카드가 버튼을 가리지 않게 위로 */
+@media (max-aspect-ratio: 1/1) {
+  .practice-card { bottom: auto; top: 128px; }
+  body[data-phase="practice"] .banner { top: auto; bottom: 30%; }
+}
+.practice-card.compact .practice-desc { display: none; }
+.practice-card.compact { padding: 6px 12px; }
+.practice-card.compact .practice-title { font-size: 15px; }
+@media (max-aspect-ratio: 1/1) {
+  .practice-card.compact { top: auto; bottom: 200px; }
+}

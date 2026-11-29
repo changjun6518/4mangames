@@ -26,6 +26,8 @@ export const TEAM_NAMES = ["빨강팀", "파랑팀"] as const;
 
 /** 한 판의 단계별 시간(ms) */
 export const PHASE_MS = {
+  /** 연습 라운지: 모두 준비완료를 누르거나 이 시간이 지나면 시작 */
+  practice: 60000,
   intro: 3000,
   countdown: 3000,
   roundResult: 5000,
@@ -144,12 +146,14 @@ export function getMinigameInfo(id: string): MinigameInfo | undefined {
 }
 
 /** 상태의 phase 값 */
-export type Phase = "lobby" | "intro" | "countdown" | "playing" | "roundResult" | "final";
+export type Phase = "lobby" | "intro" | "practice" | "countdown" | "playing" | "roundResult" | "final";
 
 /** 클라이언트 → 서버 메시지 */
 export interface ClientMessages {
   setProfile: { nickname?: string; color?: number };
   ready: { ready: boolean };
+  /** 연습 라운지에서 준비완료 */
+  practiceReady: { ready: boolean };
   settings: {
     rounds?: number;
     randomGames?: boolean;

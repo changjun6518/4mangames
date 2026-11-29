@@ -1,5 +1,6 @@
 // 화면별 HTML. 버튼은 data-action 속성으로 main.ts의 이벤트 위임에 연결됩니다.
 import {
+  PHASE_MS,
   FAKE_PADS,
   type FakeReveal,
   MAX_PLAYERS,
@@ -14,6 +15,7 @@ import {
 
 export interface PlayerView {
   id: string;
+  practiceReady: boolean;
   sid: string;
   nickname: string;
   color: number;
@@ -480,6 +482,32 @@ function dodgeHud(s: StateView, ctx: ViewCtx) {
       <div class="chips">${chips}</div>
     </div>
     ${banner}
+  </div>`;
+}
+
+/** 연습 라운지: 실제 게임 화면 위에 설명과 준비 현황 */
+export function practiceScreen(s: StateView, ctx: ViewCtx) {
+  const info = getMinigameInfo(s.gameId);
+  const players = orderedPlayers(s);
+  const readyCount = players.filter((p) => p.practiceReady || p.isBot).length;
+  const chips = players
+    .map(
+      (p) => `<span class="ready-chip ${p.practiceReady ? "on" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(p.nickname)} ${
+        p.practiceReady ? "✓" : "…"
+      }</span>`,
+    )
+    .join("");
+  // 게임 HUD는 그대로 보여 주되 타이머는 숨김 (연습이라)
+  const hud = playingScreen(s, ctx).replace(/<div class="timer">[^<]*<\/div>/, "");
+  // 처음 10초는 설명을 크게, 그 뒤엔 작게 접어서 게임 화면을 덜 가림
+  const compact = ctx.remainingMs < PHASE_MS.practice - 10000;
+  return `${hud}
+  <div class="practice-card ${compact ? "compact" : ""}">
+    <div class="practice-title">${roundBadge(s)} <b>${esc(info?.name ?? "")}</b> <span class="tag">${info ? MODE_LABEL[info.mode] : ""}</span> <span class="practice-tag">연습 중 · 점수 없음</span></div>
+    <p class="practice-desc">${esc(info?.description ?? "")}</p>
+    <p class="practice-howto">조작: ${esc(info?.howTo ?? "")}</p>
+    <div class="ready-row">${chips}</div>
+    <p class="hint">${readyCount}/${players.length}명 준비 · 모두 준비하면 바로 시작 (${secs(ctx.remainingMs)}초 뒤 자동 시작)</p>
   </div>`;
 }
 

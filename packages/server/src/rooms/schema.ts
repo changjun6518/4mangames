@@ -8,6 +8,8 @@ export class Player extends Schema {
   @type("string") nickname = "";
   @type("uint8") color = 0;
   @type("boolean") ready = false;
+  /** 연습 라운지에서 준비완료 눌렀는지 */
+  @type("boolean") practiceReady = false;
   @type("boolean") isHost = false;
   @type("boolean") connected = true;
   @type("boolean") isBot = false;
