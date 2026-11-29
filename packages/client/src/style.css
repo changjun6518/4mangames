@@ -420,3 +420,4 @@ body:has(#chat:not([hidden]).open) #app { padding-bottom: 290px; }
   /* 세로 폰: 점수 칩 두 줄 + 오른쪽 위 메뉴 아래로 */
   .memory-q { top: max(118px, calc(env(safe-area-inset-top) + 108px)); }
 }
+.memory-theme { font-size: 14px; padding: 2px 10px; margin-right: 6px; border-radius: 99px; background: rgba(255,255,255,0.18); vertical-align: middle; }

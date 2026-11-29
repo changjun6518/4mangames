@@ -1,13 +1,15 @@
 // 기억력 O/X를 봇 4명으로 돌려보는 테스트.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeMemoryQuestions, makeMemoryScene, MEMORY } from "@party/shared";
+import { makeMemoryQuestions, makeMemoryScene, MEMORY, MEMORY_THEMES } from "@party/shared";
 import { PartyState, Player } from "../src/rooms/schema.ts";
 import { MemoryQuiz } from "../src/minigames/memory.ts";
 
 test("문제는 4개, 서로 다르고, 같은 시드면 같은 그림/문제", () => {
   let trues = 0;
+  const themes = new Set<string>();
   for (let seed = 1; seed <= 300; seed++) {
+    themes.add(makeMemoryScene(seed).theme);
     const qs = makeMemoryQuestions(seed);
     assert.equal(qs.length, MEMORY.questions);
     assert.equal(new Set(qs.map((q) => q.text)).size, qs.length);
@@ -18,6 +20,7 @@ test("문제는 4개, 서로 다르고, 같은 시드면 같은 그림/문제", 
       if (q.answer) trues++;
     }
   }
+  assert.equal(themes.size, MEMORY_THEMES.length, "모든 테마가 나옴");
   const ratio = trues / (300 * MEMORY.questions);
   console.log(`O 비율 ${(ratio * 100).toFixed(0)}%`);
   assert.ok(ratio > 0.3 && ratio < 0.7);

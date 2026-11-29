@@ -13,7 +13,7 @@ import {
   getMinigameInfo,
 } from "@party/shared";
 import type { MemoryData } from "@party/shared";
-import { memoryArt } from "../memoryArt.ts";
+import { memoryArt, memoryThemeName } from "../memoryArt.ts";
 
 export interface PlayerView {
   id: string;
@@ -552,7 +552,7 @@ function dodgeHud(s: StateView, ctx: ViewCtx) {
   </div>`;
 }
 
-let artCache = { seed: -1, svg: "" };
+let artCache = { seed: -1, svg: "", name: "" };
 
 function memoryHud(s: StateView, ctx: ViewCtx) {
   let d: MemoryData | null = null;
@@ -574,9 +574,9 @@ function memoryHud(s: StateView, ctx: ViewCtx) {
     .join("");
   if (!d) return `<div class="game-hud memory"></div>`;
   if (d.stage === "show" && d.seed !== undefined) {
-    if (artCache.seed !== d.seed) artCache = { seed: d.seed, svg: memoryArt(d.seed) };
+    if (artCache.seed !== d.seed) artCache = { seed: d.seed, svg: memoryArt(d.seed), name: memoryThemeName(d.seed) };
     return `<div class="game-hud memory"><div class="memory-show">
-      <div class="memory-title">잘 외워 두세요! <b>${left}</b></div>
+      <div class="memory-title"><span class="memory-theme">${esc(artCache.name)}</span> 잘 외워 두세요! <b>${left}</b></div>
       ${artCache.svg}
       <div class="memory-sub">색깔, 개수, 숫자, 시계까지 전부 문제로 나와요</div>
     </div></div>`;
