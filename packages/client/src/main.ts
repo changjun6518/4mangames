@@ -6,6 +6,7 @@ import { TouchControls } from "./controls.ts";
 import { sfx } from "./sfx.ts";
 import { Music } from "./music.ts";
 import { redirectOutOfInAppBrowser } from "./inapp.ts";
+import { bindChat, showChat } from "./chat.ts";
 import {
   ServerClock,
   clearSession,
@@ -67,6 +68,7 @@ async function enterHub() {
   try {
     const h = await joinHub(nickname);
     hub = h;
+    bindChat(h, nickname);
     h.onStateChange((s: any) => {
       hubState = s.toJSON() as HubView;
       if (!room) render();
@@ -218,6 +220,7 @@ function render() {
     return;
   }
   if ((!room || !state) && hub && hubState && !linkCode) {
+    showChat(true);
     paintReadyBtn(null, "");
     music.set("calm");
     scene.setView("home", "lobby", "");
@@ -228,6 +231,7 @@ function render() {
     return;
   }
   if (!room || !state) {
+    showChat(false);
     paintReadyBtn(null, "");
     music.set("calm");
     scene.setView("home", "lobby", "");
@@ -322,6 +326,8 @@ function render() {
   );
 
   paintReadyBtn(s, ctx.me);
+  // 채팅은 대기실과 최종 결과 화면에서만 (게임 중엔 가리지 않게)
+  showChat(s.phase === "lobby" || s.phase === "final");
   document.body.dataset.phase = s.phase;
   switch (s.phase) {
     case "lobby":
@@ -350,6 +356,7 @@ setInterval(() => {
 
 function attachRoom(r: Room) {
   leaveHub();
+  bindChat(r, localStorage.getItem(NICK_KEY) ?? "");
   room = r;
   saveSession(r);
   clock.attach(r);
@@ -721,7 +728,7 @@ document.addEventListener(
     const now = Date.now();
     // 로비 버튼/체크박스는 빠르게 연달아 눌러도 되게 제외 (거기는 CSS touch-action으로 확대만 막음)
     const t = e.target as HTMLElement;
-    const ui = t.closest?.("#app button, #app input, #app label, #app [data-action]");
+    const ui = t.closest?.("button, input, label, form, [data-action]");
     if (!ui && now - lastTouchEnd < 350) e.preventDefault();
     lastTouchEnd = now;
   },

@@ -17,6 +17,7 @@ import {
 } from "@party/shared";
 import { PartyState, Player } from "./schema.ts";
 import { randomRoomName, removeRoom, reportRoom } from "../core/registry.ts";
+import { Chat } from "../core/chat.ts";
 import { buildSchedule, assignTeams, pickSolo } from "../core/schedule.ts";
 import { pointsForRound, rankStandings, roundTopIds, compareStandings, type Standing } from "../core/scoring.ts";
 import type { Minigame, MinigameContext } from "../minigames/Minigame.ts";
@@ -52,6 +53,7 @@ export class PartyRoom extends Room<PartyState> {
   private minigame: Minigame | null = null;
   /** 연습 라운지에서 돌아가는 연습용 미니게임 (점수 없음) */
   private practice: Minigame | null = null;
+  private chat!: Chat;
   private practiceOutSince = 0;
   private roundCtx: Omit<MinigameContext, "state" | "now" | "sendTo"> | null = null;
   private lastSoloId: string | null = null;
@@ -64,6 +66,11 @@ export class PartyRoom extends Room<PartyState> {
     this.state.code = this.roomId;
     const wanted = String(options?.roomName ?? "").replace(/\s+/g, " ").trim().slice(0, 16);
     this.state.name = wanted || randomRoomName();
+    this.chat = new Chat(this);
+    this.onMessage("chat", (client, msg: { text?: string }) => {
+      const p = this.state.players.get(this.pid(client));
+      if (p) this.chat.post(client, p.nickname, msg?.text);
+    });
     this.report();
     this.state.settings.minigames.push(...MINIGAMES.map((m) => m.id));
 
@@ -130,6 +137,7 @@ export class PartyRoom extends Room<PartyState> {
       this.sid2pid.set(client.sessionId, same.id);
       if (!this.state.hostId) this.setHost(same.id);
       console.log(`[room ${this.roomId}] 같은 닉네임으로 복귀: ${nickname}`);
+      this.chat.sendHistory(client);
       return;
     }
     if (this.state.phase !== "lobby") throw new Error("이미 게임이 진행 중인 방입니다");
@@ -146,6 +154,8 @@ export class PartyRoom extends Room<PartyState> {
     if (!this.state.hostId) this.setHost(p.id);
     this.updateLock();
     console.log(`[room ${this.roomId}] 입장: ${p.nickname} (${this.state.players.size}명)`);
+    this.chat.sendHistory(client);
+    this.chat.system(`${p.nickname} 님이 들어왔어요`);
   }
 
   async onLeave(client: Client, consented: boolean) {
@@ -162,6 +172,7 @@ export class PartyRoom extends Room<PartyState> {
         await rec;
         p.connected = true;
         console.log(`[room ${this.roomId}] 재접속: ${p.nickname}`);
+        this.chat.sendHistory(client);
         return;
       } catch (e) {
         // 시간 안에 안 돌아왔거나, 같은 닉네임으로 다른 곳에서 들어옴

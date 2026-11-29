@@ -4,6 +4,7 @@ import { Room, type Client } from "@colyseus/core";
 import { ArraySchema, MapSchema, Schema, type } from "@colyseus/schema";
 import { MAX_PLAYERS, sanitizeNickname } from "@party/shared";
 import { listRooms, onRoomsChanged } from "../core/registry.ts";
+import { Chat } from "../core/chat.ts";
 
 export class HubPerson extends Schema {
   @type("string") nickname = "";
@@ -33,11 +34,14 @@ export class HubRoom extends Room<HubState> {
   /** 로비에 접속한 연결 → 닉네임 */
   private names = new Map<string, string>();
   private off: (() => void) | null = null;
+  private chat!: Chat;
 
   onCreate() {
     this.autoDispose = false;
     this.maxClients = 500;
     this.setState(new HubState());
+    this.chat = new Chat(this);
+    this.onMessage("chat", (client, msg: { text?: string }) => this.chat.post(client, this.names.get(client.sessionId) ?? "?", msg?.text));
     this.off = onRoomsChanged(() => this.refresh());
     this.onMessage("setName", (client, msg: { nickname?: string }) => {
       this.names.set(client.sessionId, sanitizeNickname(msg?.nickname));
@@ -48,6 +52,7 @@ export class HubRoom extends Room<HubState> {
 
   onJoin(client: Client, options: { nickname?: string }) {
     this.names.set(client.sessionId, sanitizeNickname(options?.nickname));
+    this.chat.sendHistory(client);
     this.refresh();
   }
 

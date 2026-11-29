@@ -12,6 +12,13 @@
     <div id="app"></div>
     <div id="controls" data-mode="none"><div class="stick-base"><div class="stick-knob"></div></div><div class="act-btn jump" data-act="a">점프</div><div class="act-btn dash" data-act="a">돌진</div><div class="act-btn guard" data-act="b">방어</div><div class="key-hint"></div></div>
     <button id="practice-ready" hidden>준비완료</button>
+    <div id="chat" hidden>
+      <button id="chat-toggle" type="button">💬 채팅</button>
+      <div id="chat-body">
+        <ul id="chat-lines"></ul>
+        <form id="chat-form" autocomplete="off"><input id="chat-input" maxlength="100" placeholder="메시지 입력" /><button type="submit">보내기</button></form>
+      </div>
+    </div>
     <button id="mute" aria-label="소리 켜기/끄기">🔊</button>
     <div id="toast" hidden></div>
     <script type="module" src="/src/main.ts"></script>
