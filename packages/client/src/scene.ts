@@ -860,7 +860,7 @@ export class PartyScene {
   private cameraTarget() {
     const c = this.cameraTargetRaw();
     if (this.mode !== "arena") return c;
-    const half = this.crumble ? 6.6 : this.sumo ? 7.3 : this.dodge ? 5.8 : ARENA_RADIUS + 0.3;
+    const half = this.crumble ? 6.6 : this.sumo ? 7.3 : this.sandwich ? 7.4 : this.dodge ? 5.8 : ARENA_RADIUS + 0.3;
     return this.fit(c, half);
   }
 
@@ -934,7 +934,7 @@ export class PartyScene {
       }
       arr.needsUpdate = true;
     }
-    this.stage.visible = !((this.dodge || this.sumo || this.crumble) && this.mode === "arena");
+    this.stage.visible = !((this.dodge || this.sumo || this.crumble || this.sandwich) && this.mode === "arena");
 
     // 하늘: 번개 게임은 폭풍
     const storm = false;

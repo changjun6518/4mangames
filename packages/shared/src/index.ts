@@ -58,6 +58,8 @@ export interface MinigameInfo {
   valueUnit: string;
   /** 폰 화면 버튼 이름 (첫째 버튼) */
   actionLabel?: string;
+  /** 버튼 두 개 모드의 둘째 버튼 이름 (기본 "방어") */
+  actionLabel2?: string;
   /** 걷는 속도 (내 캐릭터를 화면에서 먼저 움직이는 예측용, 서버 값과 같게) */
   moveSpeed?: number;
   /** 버튼을 눌렀을 때 화면에서 바로 보여 줄 동작 */
@@ -132,9 +134,10 @@ export const MINIGAMES: MinigameInfo[] = [
     id: "sandwich",
     name: "샌드위치 만들기",
     mode: "2v2",
-    description: "팀마다 만들어야 할 샌드위치 순서가 나와요. 바닥에 흩어진 재료를 하나씩 들고 우리 팀 테이블로 가져가 순서대로 쌓으세요! 돌진으로 들이받으면 상대가 든 재료를 떨어뜨려요. 몸으로 길막도 돼요. 먼저 완성하는 팀이 승리.",
-    howTo: "방향키/WASD 이동, 스페이스 돌진 (폰: 끌기 + 돌진 버튼). 재료는 밟으면 줍고, 우리 테이블에 가면 자동으로 쌓여요",
-    controls: "joystick+button",
+    description: "주방 양쪽 끝이 각 팀 조리대예요. 가운데 테이블에 놓인 재료를 집어서 우리 조리대로 가져가 레시피 순서대로 쌓으세요! 테이블은 못 지나가니 길목을 막을 수 있어요. 돌진으로 들이받으면 상대가 든 재료를 떨어뜨려요. 먼저 완성하는 팀이 승리.",
+    howTo: "방향키/WASD 이동, J(또는 스페이스) 돌진, K(또는 Shift) 집기/내려놓기 (폰: 끌기 + 돌진/집기 버튼). 조리대에 닿으면 자동으로 쌓여요",
+    controls: "joystick+2",
+    actionLabel2: "집기",
     minPlayers: 2,
     valueUnit: "층",
     moveSpeed: 5,

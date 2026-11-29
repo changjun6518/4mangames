@@ -1,16 +1,27 @@
-// 샌드위치 만들기 (2대2). 팀마다 레시피(아래에서 위 순서)가 있고, 바닥의 재료를 하나씩 들어
-// 우리 팀 테이블로 옮겨 순서대로 쌓는다. 다음 순서가 아닌 재료를 가져가면 퇴짜(바닥 아무 데로 튕겨 나감).
-// 돌진에 맞으면 들고 있던 재료를 떨어뜨림. 몸으로 길막 가능 (버티면 무거움).
+// 샌드위치 만들기 (2대2). 주방 맵: 왼쪽/오른쪽 벽에 팀 조리대, 가운데에 테이블 6개(못 지나감, 사이가 길목).
+// 재료는 테이블 위에 놓여 있고, 집기 버튼으로 집고 다시 누르면 내려놓음(테이블 가까이면 테이블 위, 아니면 바닥).
+// 들고 우리 팀 조리대에 닿으면 자동으로 쌓임. 순서가 틀린 재료는 퇴짜(아무 테이블로 돌아감).
+// 돌진에 맞으면 들고 있던 재료를 바닥에 떨어뜨림. 몸으로 길막 가능(버티면 무거움).
 // 먼저 다 쌓은 팀 승리. 시간이 끝나면 많이 쌓은 팀 승리.
-import { ARENA_RADIUS, INGREDIENTS, PLAYER_RADIUS, SANDWICH, type SandwichData } from "@party/shared";
+import {
+  INGREDIENTS,
+  KITCHEN_STATIONS,
+  KITCHEN_TABLES,
+  PLAYER_RADIUS,
+  SANDWICH,
+  TABLE_SLOTS,
+  boxDist,
+  type Box,
+  type SandwichData,
+} from "@party/shared";
 import type { RoundResult } from "../core/scoring.ts";
 import { pushApart } from "../core/bodies.ts";
-import { Minigame, type MinigameInput } from "./Minigame.ts";
 import { Item } from "../rooms/schema.ts";
+import { Minigame, type MinigameInput } from "./Minigame.ts";
 
 const WALK_SPEED = 5;
 /** 들고 있으면 조금 느림 */
-const CARRY_SPEED = 4.2;
+const CARRY_SPEED = 4.3;
 const RESPONSE = 10;
 const SLIDE_FRICTION = 3.5;
 const DASH_SPEED = 13;
@@ -18,12 +29,13 @@ const DASH_MS = 220;
 const DASH_COOLDOWN_MS = 1200;
 const HIT_KNOCK = 8;
 const HIT_STUN_MS = 700;
-/** 떨어뜨린 뒤 다시 줍기까지 (떨어뜨린 사람만) */
+/** 떨어뜨린 뒤 같은 재료를 다시 줍기까지 (떨어뜨린 사람만) */
 const REPICK_MS = 700;
-const PICK_R = 0.75;
 const R = PLAYER_RADIUS;
-const WALL = ARENA_RADIUS - R;
 const RECIPE_FILLINGS = 6;
+/** 조리대에 이만큼 가까이 가면 자동으로 쌓음 */
+const DELIVER_GAP = 0.35;
+const OBSTACLES: Box[] = [...KITCHEN_TABLES, ...KITCHEN_STATIONS];
 
 interface Cook {
   id: string;
@@ -40,17 +52,129 @@ interface Cook {
   stunnedUntil: number;
   hitThisDash: Set<string>;
   carry: string | null;
-  /** 이 시각 전엔 이 재료를 다시 못 주움 */
   noPick: { item: string; until: number } | null;
 }
 
 interface Ing {
   key: string;
   kind: string;
+  /** 테이블 위: 테이블 번호와 칸 (-1이면 바닥) */
+  table: number;
+  slot: number;
   x: number;
   z: number;
   /** 들고 있는 사람 */
   by: string | null;
+}
+
+/** 원(캐릭터)을 상자 밖으로 밀어냄 */
+function pushOutOfBox(f: { x: number; z: number; vx: number; vz: number }, b: Box) {
+  const cx = Math.max(b.x - b.hx, Math.min(f.x, b.x + b.hx));
+  const cz = Math.max(b.z - b.hz, Math.min(f.z, b.z + b.hz));
+  let dx = f.x - cx;
+  let dz = f.z - cz;
+  const d = Math.hypot(dx, dz);
+  if (d >= R) return;
+  if (d < 1e-4) {
+    // 중심이 상자 안: 가장 가까운 면으로
+    const ox = b.hx - Math.abs(f.x - b.x);
+    const oz = b.hz - Math.abs(f.z - b.z);
+    if (ox < oz) f.x = b.x + (Math.sign(f.x - b.x) || 1) * (b.hx + R);
+    else f.z = b.z + (Math.sign(f.z - b.z) || 1) * (b.hz + R);
+    return;
+  }
+  dx /= d;
+  dz /= d;
+  f.x = cx + dx * R;
+  f.z = cz + dz * R;
+  // 상자 쪽으로 가는 속도 없앰
+  const vn = f.vx * dx + f.vz * dz;
+  if (vn < 0) {
+    f.vx -= vn * dx;
+    f.vz -= vn * dz;
+  }
+}
+
+// ---- 봇 길찾기용 격자 (0.5m 칸)
+const CELL = 0.5;
+const GW = Math.round((SANDWICH.halfW * 2) / CELL);
+const GD = Math.round((SANDWICH.halfD * 2) / CELL);
+const cellX = (i: number) => -SANDWICH.halfW + (i + 0.5) * CELL;
+const cellZ = (j: number) => -SANDWICH.halfD + (j + 0.5) * CELL;
+const BLOCKED: boolean[] = [];
+for (let j = 0; j < GD; j++)
+  for (let i = 0; i < GW; i++) {
+    const x = cellX(i);
+    const z = cellZ(j);
+    const wall = Math.abs(x) > SANDWICH.halfW - R || Math.abs(z) > SANDWICH.halfD - R;
+    BLOCKED.push(wall || OBSTACLES.some((b) => boxDist(b, x, z) < R + 0.05));
+  }
+function toCell(x: number, z: number) {
+  const i = Math.max(0, Math.min(GW - 1, Math.floor((x + SANDWICH.halfW) / CELL)));
+  const j = Math.max(0, Math.min(GD - 1, Math.floor((z + SANDWICH.halfD) / CELL)));
+  return { i, j };
+}
+/** 막히지 않은 가장 가까운 칸 */
+function freeCell(x: number, z: number) {
+  const c = toCell(x, z);
+  let best = c;
+  let bd = Infinity;
+  for (let dj = -3; dj <= 3; dj++)
+    for (let di = -3; di <= 3; di++) {
+      const i = c.i + di;
+      const j = c.j + dj;
+      if (i < 0 || j < 0 || i >= GW || j >= GD || BLOCKED[j * GW + i]) continue;
+      const d = Math.hypot(cellX(i) - x, cellZ(j) - z);
+      if (d < bd) {
+        bd = d;
+        best = { i, j };
+      }
+    }
+  return best;
+}
+const DIRS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+];
+/** (x,z)에서 (tx,tz)로 가는 다음 지점 */
+function nextWaypoint(x: number, z: number, tx: number, tz: number): { x: number; z: number } {
+  const s = freeCell(x, z);
+  const t = freeCell(tx, tz);
+  const prev = new Int32Array(GW * GD).fill(-1);
+  const start = s.j * GW + s.i;
+  const goal = t.j * GW + t.i;
+  if (start === goal) return { x: tx, z: tz };
+  prev[start] = start;
+  const q = [start];
+  for (let h = 0; h < q.length && prev[goal] < 0; h++) {
+    const c = q[h];
+    const ci = c % GW;
+    const cj = (c - ci) / GW;
+    for (const [di, dj] of DIRS) {
+      const ni = ci + di;
+      const nj = cj + dj;
+      if (ni < 0 || nj < 0 || ni >= GW || nj >= GD) continue;
+      const n = nj * GW + ni;
+      if (prev[n] >= 0 || BLOCKED[n]) continue;
+      // 대각선은 양옆이 뚫려 있을 때만
+      if (di && dj && (BLOCKED[cj * GW + ni] || BLOCKED[nj * GW + ci])) continue;
+      prev[n] = c;
+      q.push(n);
+    }
+  }
+  if (prev[goal] < 0) return { x: tx, z: tz };
+  const path: number[] = [];
+  for (let c = goal; c !== start; c = prev[c]) path.push(c);
+  if (path.length <= 2) return { x: tx, z: tz };
+  const c = path[path.length - 2];
+  const ci = c % GW;
+  return { x: cellX(ci), z: cellZ((c - ci) / GW) };
 }
 
 export class Sandwich extends Minigame {
@@ -65,7 +189,7 @@ export class Sandwich extends Minigame {
   private winner: 0 | 1 | "draw" | null = null;
   private seq = 0;
   private endAt = 0;
-  private bot: Record<string, { nextThink: number; tx: number; tz: number; dashAt: number }> = {};
+  private bot: Record<string, { nextThink: number; tx: number; tz: number; wx: number; wz: number; want: string | null; dashAt: number }> = {};
 
   setup() {
     const teams = this.ctx.teams ?? [this.ctx.players.filter((_, i) => i % 2 === 0), this.ctx.players.filter((_, i) => i % 2 === 1)];
@@ -76,8 +200,8 @@ export class Sandwich extends Minigame {
         this.c.push({
           id,
           team: t as 0 | 1,
-          x: side * (SANDWICH.tableX - 1.4),
-          z: (i - (ids.length - 1) / 2) * 1.3,
+          x: side * 5,
+          z: (i - (ids.length - 1) / 2) * 2.6,
           vx: 0,
           vz: 0,
           inX: 0,
@@ -92,7 +216,7 @@ export class Sandwich extends Minigame {
         });
       });
     });
-    // 레시피: 빵 + 속재료 6개(팀마다 다르게 섞음) + 빵
+    // 레시피: 빵 + 속재료(팀마다 다르게 섞음) + 빵
     const fillings = INGREDIENTS.map((i) => i.id).filter((id) => id !== "bread");
     for (const t of [0, 1] as const) {
       const pick = [...fillings].sort(() => Math.random() - 0.5).slice(0, RECIPE_FILLINGS);
@@ -103,41 +227,50 @@ export class Sandwich extends Minigame {
     this.sync();
   }
 
-  /** 다음에 필요한 재료 */
   private need(t: 0 | 1): string | null {
     return this.recipes[t][this.stacks[t]] ?? null;
   }
 
-  private spot(): { x: number; z: number } {
-    for (let tries = 0; tries < 30; tries++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 1 + Math.random() * (ARENA_RADIUS - 1.8);
-      const x = Math.sin(a) * r;
-      const z = Math.cos(a) * r;
-      // 테이블 근처는 피함
-      if (Math.abs(Math.abs(x) - SANDWICH.tableX) < 1.6 && Math.abs(z) < 1.6) continue;
-      if (this.items.some((it) => !it.by && Math.hypot(it.x - x, it.z - z) < 0.9)) continue;
-      return { x, z };
-    }
-    return { x: 0, z: 0 };
+  /** 비어 있는 테이블 칸 하나 (없으면 null) */
+  private freeSlot(): { table: number; slot: number } | null {
+    const free: { table: number; slot: number }[] = [];
+    KITCHEN_TABLES.forEach((_, t) =>
+      TABLE_SLOTS.forEach((_, s) => {
+        if (!this.items.some((it) => !it.by && it.table === t && it.slot === s)) free.push({ table: t, slot: s });
+      }),
+    );
+    return free.length ? free[Math.floor(Math.random() * free.length)] : null;
   }
 
-  private spawn(kind: string) {
-    const p = this.spot();
-    this.items.push({ key: `ing${this.seq++}`, kind, x: p.x, z: p.z, by: null });
+  private placeOnTable(it: Ing, table: number, slot: number) {
+    const b = KITCHEN_TABLES[table];
+    it.table = table;
+    it.slot = slot;
+    it.by = null;
+    it.x = b.x + TABLE_SLOTS[slot];
+    it.z = b.z;
   }
 
-  /** 바닥 재료 채우기. 두 팀의 다음 재료는 바닥에 꼭 하나 이상 있게 */
+  private spawn(kind: string): boolean {
+    const s = this.freeSlot();
+    if (!s) return false;
+    const it: Ing = { key: `ing${this.seq++}`, kind, table: -1, slot: -1, x: 0, z: 0, by: null };
+    this.placeOnTable(it, s.table, s.slot);
+    this.items.push(it);
+    return true;
+  }
+
+  /** 재료 채우기. 두 팀의 다음 재료는 맵 어딘가에 꼭 있게 */
   private refill() {
     for (const t of [0, 1] as const) {
       const need = this.need(t);
       if (need && !this.items.some((it) => it.kind === need)) this.spawn(need);
     }
-    // 나머지는 두 팀 레시피에 남은 재료 위주 + 가끔 쓸모없는 재료
-    while (this.items.length < SANDWICH.floorItems) {
+    while (this.items.length < SANDWICH.totalItems) {
       const left = [0, 1].flatMap((t) => this.recipes[t].slice(this.stacks[t]));
-      const kind = Math.random() < 0.5 && left.length ? left[Math.floor(Math.random() * left.length)] : INGREDIENTS[Math.floor(Math.random() * INGREDIENTS.length)].id;
-      this.spawn(kind);
+      const kind =
+        Math.random() < 0.55 && left.length ? left[Math.floor(Math.random() * left.length)] : INGREDIENTS[Math.floor(Math.random() * INGREDIENTS.length)].id;
+      if (!this.spawn(kind)) break;
     }
   }
 
@@ -151,9 +284,14 @@ export class Sandwich extends Minigame {
       f.inZ = input.z * k;
       return;
     }
-    if (input.type !== "action" || input.kind !== "a") return;
+    if (input.type !== "action") return;
     const now = this.ctx.now();
-    if (now < f.stunnedUntil || now < f.dashReadyAt) return;
+    if (now < f.stunnedUntil) return;
+    if (input.kind === "b") {
+      this.pickOrPut(f, now);
+      return;
+    }
+    if (now < f.dashReadyAt) return;
     let dx = f.inX;
     let dz = f.inZ;
     if (Math.hypot(dx, dz) < 0.2) {
@@ -169,22 +307,59 @@ export class Sandwich extends Minigame {
     f.hitThisDash.clear();
   }
 
-  /** 들고 있던 재료를 그 자리 근처에 떨어뜨림 */
-  private drop(f: Cook, now: number) {
-    if (!f.carry) return;
+  /** 집기 버튼: 빈손이면 가까운 재료 집기, 들고 있으면 내려놓기 */
+  private pickOrPut(f: Cook, now: number) {
+    if (!f.carry) {
+      const it = this.items
+        .filter((x) => !x.by && !(f.noPick && f.noPick.item === x.key && now < f.noPick.until))
+        .map((x) => ({ x, d: Math.hypot(x.x - f.x, x.z - f.z) }))
+        .filter((o) => o.d < SANDWICH.reach)
+        .sort((p, q) => p.d - q.d)[0]?.x;
+      if (!it) return;
+      it.by = f.id;
+      it.table = -1;
+      it.slot = -1;
+      f.carry = it.key;
+      this.cue("grab", f.x, f.z);
+      return;
+    }
     const it = this.items.find((x) => x.key === f.carry);
     f.carry = null;
     if (!it) return;
-    it.by = null;
-    const a = Math.random() * Math.PI * 2;
-    it.x = f.x + Math.sin(a) * 0.9;
-    it.z = f.z + Math.cos(a) * 0.9;
-    const d = Math.hypot(it.x, it.z);
-    if (d > WALL) {
-      it.x *= WALL / d;
-      it.z *= WALL / d;
+    // 가까운 테이블에 빈 칸이 있으면 테이블 위에, 아니면 바닥에
+    let best: { table: number; slot: number; d: number } | null = null;
+    for (let t = 0; t < KITCHEN_TABLES.length; t++) {
+      const b = KITCHEN_TABLES[t];
+      for (let s = 0; s < TABLE_SLOTS.length; s++) {
+        if (this.items.some((o) => o !== it && !o.by && o.table === t && o.slot === s)) continue;
+        const d = Math.hypot(b.x + TABLE_SLOTS[s] - f.x, b.z - f.z);
+        if (d < SANDWICH.reach && (!best || d < best.d)) best = { table: t, slot: s, d };
+      }
     }
-    f.noPick = { item: it.key, until: now + REPICK_MS };
+    if (best) this.placeOnTable(it, best.table, best.slot);
+    else this.dropOnFloor(it, f, 0.7);
+    f.noPick = { item: it.key, until: now + 250 };
+    this.cue("put", it.x, it.z);
+  }
+
+  /** 바닥에 내려놓기 (앞쪽, 막힌 곳이면 발밑) */
+  private dropOnFloor(it: Ing, f: Cook, ahead: number) {
+    it.by = null;
+    it.table = -1;
+    it.slot = -1;
+    let x = f.x + Math.sin(f.rot) * ahead;
+    let z = f.z + Math.cos(f.rot) * ahead;
+    if (OBSTACLES.some((b) => boxDist(b, x, z) < 0.2) || Math.abs(x) > SANDWICH.halfW - 0.4 || Math.abs(z) > SANDWICH.halfD - 0.4) {
+      x = f.x;
+      z = f.z;
+    }
+    it.x = x;
+    it.z = z;
+  }
+
+  private cue(kind: string, x: number, z: number) {
+    this.ctx.state.cue = `${kind}:${x.toFixed(1)}:${z.toFixed(1)}`;
+    this.ctx.state.cueSeq++;
   }
 
   tick(dtMs: number) {
@@ -214,23 +389,7 @@ export class Sandwich extends Minigame {
       }
       f.x += f.vx * dt;
       f.z += f.vz * dt;
-      const d = Math.hypot(f.x, f.z);
-      if (d > WALL) {
-        f.x *= WALL / d;
-        f.z *= WALL / d;
-      }
-      // 테이블은 못 지나감
-      for (const t of [0, 1]) {
-        const tx = (t === 0 ? -1 : 1) * SANDWICH.tableX;
-        const dx = f.x - tx;
-        const dz = f.z;
-        const dd = Math.hypot(dx, dz) || 1e-4;
-        const min = SANDWICH.tableR + R;
-        if (dd < min) {
-          f.x = tx + (dx / dd) * min;
-          f.z = (dz / dd) * min;
-        }
-      }
+      this.confine(f);
     }
 
     // 몸끼리: 돌진에 맞으면 재료 떨어뜨림, 아니면 그냥 밀기(버티면 무거움 = 길막)
@@ -241,63 +400,56 @@ export class Sandwich extends Minigame {
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const dist = Math.hypot(dx, dz) || 1e-4;
-        if (dist < 2 * R + 0.1) {
+        if (dist < 2 * R + 0.1 && a.team !== b.team) {
           const nx = dx / dist;
           const nz = dz / dist;
-          const aHit = now < a.dashUntil && !a.hitThisDash.has(b.id) && a.team !== b.team;
-          const bHit = now < b.dashUntil && !b.hitThisDash.has(a.id) && a.team !== b.team;
-          if (aHit && !bHit) this.dashHit(a, b, nx, nz, now);
-          else if (bHit && !aHit) this.dashHit(b, a, -nx, -nz, now);
-          else if (aHit && bHit) {
-            // 정면 충돌: 둘 다 튕기고 둘 다 떨어뜨림
-            this.dashHit(a, b, nx, nz, now);
-            this.dashHit(b, a, -nx, -nz, now);
-          }
+          const aHit = now < a.dashUntil && !a.hitThisDash.has(b.id);
+          const bHit = now < b.dashUntil && !b.hitThisDash.has(a.id);
+          if (aHit) this.dashHit(a, b, nx, nz, now);
+          if (bHit) this.dashHit(b, a, -nx, -nz, now);
         }
         pushApart(a, b);
       }
     }
+    for (const f of this.c) this.confine(f);
 
-    // 줍기와 쌓기
+    // 조리대에 닿으면 쌓기
     for (const f of this.c) {
-      if (now < f.stunnedUntil) continue;
-      if (!f.carry) {
-        const it = this.items
-          .filter((x) => !x.by && !(f.noPick && f.noPick.item === x.key && now < f.noPick.until))
-          .map((x) => ({ x, d: Math.hypot(x.x - f.x, x.z - f.z) }))
-          .filter((o) => o.d < PICK_R)
-          .sort((p, q) => p.d - q.d)[0]?.x;
-        if (it) {
-          it.by = f.id;
-          f.carry = it.key;
-          this.ctx.state.cue = `grab:${f.x.toFixed(1)}:${f.z.toFixed(1)}`;
-          this.ctx.state.cueSeq++;
-        }
+      if (!f.carry) continue;
+      const st = KITCHEN_STATIONS[f.team];
+      if (boxDist(st, f.x, f.z) > R + DELIVER_GAP) continue;
+      const it = this.items.find((x) => x.key === f.carry)!;
+      f.carry = null;
+      if (it.kind === this.need(f.team)) {
+        this.stacks[f.team]++;
+        this.items = this.items.filter((x) => x !== it);
+        this.cue("stack", st.x, st.z);
+        if (this.stacks[f.team] >= this.recipes[f.team].length) this.finish(f.team);
       } else {
-        const tx = (f.team === 0 ? -1 : 1) * SANDWICH.tableX;
-        if (Math.hypot(f.x - tx, f.z) < SANDWICH.deliverR) {
-          const it = this.items.find((x) => x.key === f.carry)!;
-          f.carry = null;
-          if (it.kind === this.need(f.team)) {
-            this.stacks[f.team]++;
-            this.items = this.items.filter((x) => x !== it);
-            this.ctx.state.cue = `stack:${tx.toFixed(1)}:0`;
-            this.ctx.state.cueSeq++;
-            if (this.stacks[f.team] >= this.recipes[f.team].length) this.finish(f.team);
-          } else {
-            // 퇴짜: 바닥 아무 데로 튕겨 나감
-            const p = this.spot();
-            it.by = null;
-            it.x = p.x;
-            it.z = p.z;
-            this.ctx.state.cue = `nope:${tx.toFixed(1)}:0`;
-            this.ctx.state.cueSeq++;
-          }
-        }
+        // 퇴짜: 아무 테이블 빈 칸으로 돌아감
+        const s = this.freeSlot();
+        if (s) this.placeOnTable(it, s.table, s.slot);
+        else this.dropOnFloor(it, f, -1);
+        this.cue("nope", st.x, st.z);
       }
     }
     this.refill();
     this.sync();
+  }
+
+  /** 벽과 테이블 밖으로 */
+  private confine(f: Cook) {
+    const mx = SANDWICH.halfW - R;
+    const mz = SANDWICH.halfD - R;
+    if (Math.abs(f.x) > mx) {
+      f.x = Math.sign(f.x) * mx;
+      f.vx = 0;
+    }
+    if (Math.abs(f.z) > mz) {
+      f.z = Math.sign(f.z) * mz;
+      f.vz = 0;
+    }
+    for (const b of OBSTACLES) pushOutOfBox(f, b);
   }
 
   private dashHit(att: Cook, vic: Cook, nx: number, nz: number, now: number) {
@@ -309,9 +461,15 @@ export class Sandwich extends Minigame {
     vic.vz = nz * HIT_KNOCK;
     vic.stunnedUntil = now + HIT_STUN_MS;
     vic.dashUntil = 0;
-    this.drop(vic, now);
-    this.ctx.state.cue = `hit:${vic.x.toFixed(1)}:${vic.z.toFixed(1)}`;
-    this.ctx.state.cueSeq++;
+    if (vic.carry) {
+      const it = this.items.find((x) => x.key === vic.carry);
+      vic.carry = null;
+      if (it) {
+        this.dropOnFloor(it, vic, 0);
+        vic.noPick = { item: it.key, until: now + REPICK_MS };
+      }
+    }
+    this.cue("hit", vic.x, vic.z);
   }
 
   private finish(team: 0 | 1 | "draw") {
@@ -338,14 +496,13 @@ export class Sandwich extends Minigame {
         if (it) carry[f.id] = it.kind;
       }
     }
-    // 재료: 들고 있으면 머리 위
     const live = new Set<string>();
     for (const it of this.items) {
       live.add(it.key);
       const holder = it.by ? this.c.find((f) => f.id === it.by) : null;
       const x = holder ? holder.x : it.x;
       const z = holder ? holder.z : it.z;
-      const y = holder ? 1.75 : 0.25;
+      const y = holder ? 1.75 : it.table >= 0 ? SANDWICH.tableH + 0.08 : 0.12;
       const cur = this.ctx.state.items.get(it.key);
       if (cur) {
         cur.x = x;
@@ -368,7 +525,6 @@ export class Sandwich extends Minigame {
   }
 
   isFinished() {
-    // 완성 장면을 잠깐 보여 주고 끝
     return this.winner !== null && this.ctx.now() - this.endAt > 2000;
   }
 
@@ -377,23 +533,17 @@ export class Sandwich extends Minigame {
     for (const id of this.ctx.bots) {
       const f = this.c.find((x) => x.id === id);
       if (!f) continue;
-      const b = (this.bot[id] ??= { nextThink: 0, tx: 0, tz: 0, dashAt: 0 });
+      const b = (this.bot[id] ??= { nextThink: 0, tx: 0, tz: 0, wx: f.x, wz: f.z, want: null, dashAt: 0 });
       if (now >= b.nextThink) {
-        b.nextThink = now + 250 + Math.random() * 300;
+        b.nextThink = now + 200 + Math.random() * 250;
         const need = this.need(f.team);
-        const tableX = (f.team === 0 ? -1 : 1) * SANDWICH.tableX;
-        const carrying = f.carry ? this.items.find((x) => x.key === f.carry) : null;
-        if (carrying) {
-          if (carrying.kind === need) {
-            b.tx = tableX - Math.sign(tableX) * 1;
-            b.tz = 0;
-          } else {
-            // 쓸모없는 걸 들었으면 상대 테이블 반대쪽 아무 데나 가서 버리기 대신 그냥 우리 테이블로 (퇴짜 맞고 튕겨 나감)
-            b.tx = tableX - Math.sign(tableX) * 1;
-            b.tz = 0;
-          }
+        const st = KITCHEN_STATIONS[f.team];
+        b.want = null;
+        if (f.carry) {
+          // 들고 있으면 조리대로 (틀린 재료여도 그냥 가져감 → 퇴짜)
+          b.tx = st.x - Math.sign(st.x) * (st.hx + 0.6);
+          b.tz = st.z;
         } else {
-          // 상대가 우리 재료를 들고 있거나 가까운 상대 운반자가 있으면 들이받기
           const enemyCarrier = this.c
             .filter((o) => o.team !== f.team && o.carry)
             .map((o) => ({ o, d: Math.hypot(o.x - f.x, o.z - f.z) }))
@@ -402,25 +552,46 @@ export class Sandwich extends Minigame {
             .filter((x) => !x.by && x.kind === need)
             .map((x) => ({ x, d: Math.hypot(x.x - f.x, x.z - f.z) }))
             .sort((p, q) => p.d - q.d)[0];
-          if (enemyCarrier && enemyCarrier.d < 2.5 && Math.random() < 0.6) {
+          if (enemyCarrier && enemyCarrier.d < 2.2 && Math.random() < 0.5) {
             b.tx = enemyCarrier.o.x;
             b.tz = enemyCarrier.o.z;
-            b.dashAt = now + 100;
+            b.dashAt = now + 80;
           } else if (target) {
-            b.tx = target.x.x;
-            b.tz = target.x.z;
+            b.want = target.x.key;
+            // 테이블 위 재료면 테이블 앞쪽(가까운 면)에 서기
+            if (target.x.table >= 0) {
+              const t = KITCHEN_TABLES[target.x.table];
+              const side = f.z < t.z ? -1 : 1;
+              b.tx = target.x.x;
+              b.tz = t.z + side * (t.hz + R + 0.15);
+            } else {
+              b.tx = target.x.x;
+              b.tz = target.x.z;
+            }
           } else {
-            b.tx = (Math.random() - 0.5) * 6;
+            b.tx = (Math.random() - 0.5) * 8;
             b.tz = (Math.random() - 0.5) * 6;
           }
         }
+        const w = nextWaypoint(f.x, f.z, b.tx, b.tz);
+        b.wx = w.x;
+        b.wz = w.z;
       }
-      const dx = b.tx - f.x;
-      const dz = b.tz - f.z;
+      // 집을 수 있으면 집기
+      if (!f.carry && b.want) {
+        const it = this.items.find((x) => x.key === b.want && !x.by);
+        if (it && Math.hypot(it.x - f.x, it.z - f.z) < SANDWICH.reach - 0.1) {
+          this.onInput(id, { type: "action", kind: "b" });
+          b.want = null;
+          b.nextThink = now;
+        }
+      }
+      const dx = b.wx - f.x;
+      const dz = b.wz - f.z;
       const d = Math.hypot(dx, dz);
-      const sp = d > 0.2 ? Math.min(1, d) * 0.85 : 0;
+      const sp = d > 0.15 ? Math.min(1, d * 1.5) * 0.85 : 0;
       this.onInput(id, { type: "move", x: (dx / (d || 1)) * sp, z: (dz / (d || 1)) * sp });
-      if (b.dashAt && now >= b.dashAt && d < 1.8) {
+      if (b.dashAt && now >= b.dashAt) {
         b.dashAt = 0;
         this.onInput(id, { type: "action", kind: "a" });
       }

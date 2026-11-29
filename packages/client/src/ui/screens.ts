@@ -585,7 +585,7 @@ function sandwichHud(s: StateView, ctx: ViewCtx) {
   else if (carrying && myTeam >= 0) {
     const need = d.recipes[myTeam as 0 | 1][d.stacks[myTeam as 0 | 1]];
     const ok = carrying === need;
-    banner = `<div class="banner ${ok ? "good" : "neutral"}">${ingredient(carrying).emoji} 들고 있음 ${ok ? "→ 우리 테이블로!" : "(지금 필요한 게 아니에요)"}</div>`;
+    banner = `<div class="banner ${ok ? "good" : "neutral"}">${ingredient(carrying).emoji} 들고 있음 ${ok ? "→ 우리 조리대로!" : "(지금 필요한 게 아니에요, 집기로 내려놓기)"}</div>`;
   } else if (myTeam >= 0) {
     const need = d.recipes[myTeam as 0 | 1][d.stacks[myTeam as 0 | 1]];
     if (need) banner = `<div class="banner neutral">다음 재료: ${ingredient(need).emoji} ${ingredient(need).name}</div>`;

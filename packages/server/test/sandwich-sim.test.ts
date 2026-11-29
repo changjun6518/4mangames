@@ -23,7 +23,7 @@ test("봇 2대2 샌드위치: 대부분 시간 안에 완성되고 결과는 팀
       g.tick(1000 / 30);
       now += 1000 / 30;
       // 재료는 언제나 바닥+손에 10개 안팎
-      assert.ok(state.items.size >= 8 && state.items.size <= 14, `재료 수 ${state.items.size}`);
+      assert.ok(state.items.size >= 6 && state.items.size <= 18, `재료 수 ${state.items.size}`);
     }
     const r = g.result() as { kind: string; winner: unknown };
     assert.equal(r.kind, "teams");

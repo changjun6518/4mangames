@@ -1,6 +1,6 @@
-// 샌드위치 만들기: 팀 테이블 두 개와 쌓인 재료, 재료 3D 모양.
+// 샌드위치 만들기: 주방 맵(바닥, 벽, 가운데 테이블 6개, 좌우 팀 조리대)과 쌓인 재료, 재료 3D 모양.
 import * as THREE from "three";
-import { INGREDIENTS, SANDWICH, TEAM_COLORS, type SandwichData } from "@party/shared";
+import { INGREDIENTS, KITCHEN_STATIONS, KITCHEN_TABLES, SANDWICH, TEAM_COLORS, type Box, type SandwichData } from "@party/shared";
 
 const hex = (id: string) => INGREDIENTS.find((i) => i.id === id)?.hex ?? "#ccc";
 
@@ -49,6 +49,17 @@ export function makeIngredient(id: string): THREE.Object3D {
 
 const THICK: Record<string, number> = { bread: 0.22, tomato: 0.12, lettuce: 0.07, cheese: 0.06, egg: 0.07, bacon: 0.06, cucumber: 0.08, ham: 0.08 };
 
+function counter(b: Box, top: string, body: string, h: number) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 - 0.08, h - 0.1, b.hz * 2 - 0.08), new THREE.MeshStandardMaterial({ color: body }));
+  base.position.y = (h - 0.1) / 2;
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 + 0.06, 0.12, b.hz * 2 + 0.06), new THREE.MeshStandardMaterial({ color: top }));
+  slab.position.y = h - 0.06;
+  g.add(base, slab);
+  g.position.set(b.x, 0, b.z);
+  return g;
+}
+
 export class SandwichView {
   readonly group = new THREE.Group();
   private stacks: THREE.Group[] = [];
@@ -57,39 +68,67 @@ export class SandwichView {
   private t = 0;
 
   constructor() {
-    for (const t of [0, 1]) {
-      const x = (t === 0 ? -1 : 1) * SANDWICH.tableX;
-      const table = new THREE.Group();
-      const top = new THREE.Mesh(
-        new THREE.CylinderGeometry(SANDWICH.tableR + 0.15, SANDWICH.tableR + 0.15, 0.14, 28),
-        new THREE.MeshStandardMaterial({ color: "#ffffff" }),
+    const W = SANDWICH.halfW;
+    const D = SANDWICH.halfD;
+    // 바닥: 체크 타일
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#f4efe6";
+    x.fillRect(0, 0, 64, 64);
+    x.fillStyle = "#d9cdb8";
+    x.fillRect(0, 0, 32, 32);
+    x.fillRect(32, 32, 32, 32);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(W, D);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(W * 2, 0.4, D * 2), [
+      new THREE.MeshStandardMaterial({ color: "#c9b79a" }),
+      new THREE.MeshStandardMaterial({ color: "#c9b79a" }),
+      new THREE.MeshStandardMaterial({ map: tex }),
+      new THREE.MeshStandardMaterial({ color: "#c9b79a" }),
+      new THREE.MeshStandardMaterial({ color: "#c9b79a" }),
+      new THREE.MeshStandardMaterial({ color: "#c9b79a" }),
+    ]);
+    floor.position.y = -0.2;
+    this.group.add(floor);
+    // 낮은 벽 (앞쪽은 카메라를 가리지 않게 아주 낮게)
+    const wallMat = new THREE.MeshStandardMaterial({ color: "#8fb8de" });
+    for (const [wx, wz, w, d, h] of [
+      [0, -D - 0.15, W * 2 + 0.6, 0.3, 0.9],
+      [0, D + 0.15, W * 2 + 0.6, 0.3, 0.25],
+      [-W - 0.15, 0, 0.3, D * 2, 0.6],
+      [W + 0.15, 0, 0.3, D * 2, 0.6],
+    ]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      m.position.set(wx, h / 2, wz);
+      this.group.add(m);
+    }
+    // 가운데 테이블 (나무)
+    for (const b of KITCHEN_TABLES) this.group.add(counter(b, "#e9d3ae", "#a0703c", SANDWICH.tableH));
+    // 팀 조리대
+    for (const t of [0, 1] as const) {
+      const b = KITCHEN_STATIONS[t];
+      this.group.add(counter(b, "#ffffff", TEAM_COLORS[t], SANDWICH.tableH));
+      // 도마
+      const board = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 1.2), new THREE.MeshStandardMaterial({ color: "#d4a060" }));
+      board.position.set(b.x, SANDWICH.tableH + 0.02, b.z);
+      this.group.add(board);
+      // 앞 바닥에 팀 색 매트 (여기 닿으면 쌓임)
+      const mat = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.7, b.hz * 2 + 0.4),
+        new THREE.MeshBasicMaterial({ color: TEAM_COLORS[t], transparent: true, opacity: 0.45 }),
       );
-      top.position.y = 0.75;
-      const rim = new THREE.Mesh(
-        new THREE.TorusGeometry(SANDWICH.tableR + 0.15, 0.06, 8, 28),
-        new THREE.MeshStandardMaterial({ color: TEAM_COLORS[t], emissive: TEAM_COLORS[t], emissiveIntensity: 0.3 }),
-      );
-      rim.rotation.x = -Math.PI / 2;
-      rim.position.y = 0.82;
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 0.75, 12), new THREE.MeshStandardMaterial({ color: TEAM_COLORS[t] }));
-      leg.position.y = 0.37;
-      // 내려놓는 범위
-      const zone = new THREE.Mesh(
-        new THREE.RingGeometry(SANDWICH.deliverR - 0.08, SANDWICH.deliverR, 40),
-        new THREE.MeshBasicMaterial({ color: TEAM_COLORS[t], transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
-      );
-      zone.rotation.x = -Math.PI / 2;
-      zone.position.y = 0.04;
-      table.add(top, rim, leg, zone);
-      table.position.x = x;
-      this.group.add(table);
+      mat.rotation.x = -Math.PI / 2;
+      mat.position.set(b.x - Math.sign(b.x) * (b.hx + 0.35), 0.02, b.z);
+      this.group.add(mat);
       const stack = new THREE.Group();
-      stack.position.set(x, 0.82, 0);
+      stack.position.set(b.x, SANDWICH.tableH + 0.05, b.z);
       this.group.add(stack);
       this.stacks.push(stack);
-      // 다음에 필요한 재료 (반투명, 둥실)
       const ghost = new THREE.Group();
-      ghost.position.set(x, 2.6, 0);
+      ghost.position.set(b.x, 3, b.z);
       this.group.add(ghost);
       this.ghosts.push(ghost);
     }
@@ -128,7 +167,7 @@ export class SandwichView {
           const mm = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
           if (mm) {
             mm.transparent = true;
-            mm.opacity = 0.55;
+            mm.opacity = 0.6;
           }
         });
         gh.add(m);
@@ -139,7 +178,7 @@ export class SandwichView {
   update(dt: number) {
     this.t += dt;
     for (const g of this.ghosts) {
-      g.position.y = 2.6 + Math.sin(this.t * 3) * 0.12;
+      g.position.y = 2.8 + Math.sin(this.t * 3) * 0.12;
       g.rotation.y += dt * 1.5;
     }
   }
@@ -148,7 +187,11 @@ export class SandwichView {
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
-      (m.material as THREE.Material | undefined)?.dispose?.();
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      for (const mm of mats) {
+        (mm as THREE.MeshStandardMaterial).map?.dispose();
+        mm.dispose();
+      }
     });
   }
 }

@@ -398,6 +398,7 @@ function render() {
         else if (kind === "thud") sfx.land();
         else if (kind === "parry") sfx.parry();
         else if (kind === "stack") sfx.finish();
+        else if (kind === "put") sfx.land();
         else if (kind === "nope") sfx.out();
         else if (kind === "block") sfx.shield();
         else sfx.bonk();
@@ -407,6 +408,7 @@ function render() {
     lastCueSeq = s.cueSeq;
   }
   controls.setButtonLabel(info?.actionLabel ?? "점프");
+  controls.setButtonLabels2("돌진", info?.actionLabel2 ?? "방어");
   controls.setMode(
     (s.phase === "playing" || s.phase === "practice") && info && !(s.gameId === "fake" && s.cue !== "move") && !(s.gameId === "memory" && !s.gameData.includes('"stage":"ask"')) ? info.controls : "none",
   );

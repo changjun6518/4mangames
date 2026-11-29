@@ -59,6 +59,14 @@ export class TouchControls {
     if (b && b.textContent !== text) b.textContent = text;
   }
 
+  /** 버튼 두 개 모드의 이름 (돌진 / 방어 · 집기) */
+  setButtonLabels2(a: string, b: string) {
+    const da = this.el.querySelector<HTMLElement>(".act-btn.dash");
+    const db = this.el.querySelector<HTMLElement>(".act-btn.guard");
+    if (da && da.textContent !== a) da.textContent = a;
+    if (db && db.textContent !== b) db.textContent = b;
+  }
+
   /** 버튼 쿨타임 표시 */
   setCooldown(act: "a" | "b", cooling: boolean) {
     this.el.querySelector(`[data-act="${act}"].act-btn`)?.classList.toggle("cool", cooling);
