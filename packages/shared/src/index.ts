@@ -117,6 +117,18 @@ export const MINIGAMES: MinigameInfo[] = [
     actionFx: {},
   },
   {
+    id: "memory",
+    name: "기억력 O/X",
+    mode: "ffa",
+    description: "엄청 복잡한 그림이 10초 동안 나와요. 잘 외워 두세요! 그다음 문제 4개가 나오면 맞다고 생각하면 왼쪽 O, 아니면 오른쪽 X 쪽에 서 있으세요. 몸으로 밀어내기도 돼요. 많이 맞힌 사람이 승리.",
+    howTo: "방향키/WASD 이동 (폰: 끌기). 왼쪽 = O, 오른쪽 = X",
+    controls: "joystick",
+    minPlayers: 1,
+    valueUnit: "개 맞힘",
+    moveSpeed: 5,
+    actionFx: {},
+  },
+  {
     id: "snow",
     name: "눈싸움",
     mode: "ffa",
@@ -225,3 +237,4 @@ export * from "./dodge.ts";
 export * from "./crumble.ts";
 export * from "./fake.ts";
 export * from "./sumo.ts";
+export * from "./memory.ts";

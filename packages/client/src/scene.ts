@@ -5,6 +5,7 @@ import { ARENA_RADIUS, DODGE, FAKE, FAKE_PADS, PLAYER_RADIUS, parseDodgeKind } f
 import { DodgeView } from "./games/dodge-view.ts";
 import { CrumbleView } from "./games/crumble-view.ts";
 import { SumoView } from "./games/sumo-view.ts";
+import { MemoryView } from "./games/memory-view.ts";
 
 export interface SceneActor {
   id: string;
@@ -179,6 +180,7 @@ export class PartyScene {
   private snowField: THREE.Group | null = null;
   private flakes: THREE.Points | null = null;
   private sumo: SumoView | null = null;
+  private memory: MemoryView | null = null;
   /** 미니게임 경과 시간(초), 서버 시계 기준 */
   private gameTime = 0;
   private timeFn: () => number = () => 0;
@@ -375,6 +377,19 @@ export class PartyScene {
       this.sumo.dispose();
       this.sumo = null;
     }
+  }
+
+  /** 기억력 O/X 바닥. reveal: 정답 공개 중이면 true(O)/false(X) */
+  setMemory(on: boolean, reveal: boolean | null) {
+    if (on && !this.memory) {
+      this.memory = new MemoryView();
+      this.scene.add(this.memory.group);
+    } else if (!on && this.memory) {
+      this.scene.remove(this.memory.group);
+      this.memory.dispose();
+      this.memory = null;
+    }
+    this.memory?.setReveal(reveal);
   }
 
   /** 부딪힘 연출: kind = hit | parry | block | clash */
@@ -883,6 +898,7 @@ export class PartyScene {
     this.gameTime = this.timeFn();
 
     if (this.sumo) this.sumo.update(this.gameTime, dt, t);
+    if (this.memory) this.memory.update(dt);
     if (this.dodge) this.dodge.update(this.gameTime, t);
     if (this.crumble) this.crumble.update(dt, t);
     if (this.flakes) {

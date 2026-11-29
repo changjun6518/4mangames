@@ -12,6 +12,8 @@ import {
   TEAM_NAMES,
   getMinigameInfo,
 } from "@party/shared";
+import type { MemoryData } from "@party/shared";
+import { memoryArt } from "../memoryArt.ts";
 
 export interface PlayerView {
   id: string;
@@ -334,6 +336,7 @@ export function playingScreen(s: StateView, ctx: ViewCtx) {
   if (s.gameId === "crown") return crownHud(s, ctx);
   if (s.gameId === "bomb") return bombHud(s, ctx);
   if (s.gameId === "fake") return fakeHud(s, ctx);
+  if (s.gameId === "memory") return memoryHud(s, ctx);
   if (s.gameId === "snow") return snowHud(s, ctx);
   if (s.gameId === "dodge" || s.gameId === "crumble") return dodgeHud(s, ctx);
   return `<div class="hud"><div class="timer">${secs(ctx.remainingMs)}</div></div>`;
@@ -546,6 +549,52 @@ function dodgeHud(s: StateView, ctx: ViewCtx) {
       <div class="chips">${chips}</div>
     </div>
     ${banner}
+  </div>`;
+}
+
+let artCache = { seed: -1, svg: "" };
+
+function memoryHud(s: StateView, ctx: ViewCtx) {
+  let d: MemoryData | null = null;
+  try {
+    d = JSON.parse(s.gameData) as MemoryData;
+  } catch {
+    /* 아직 없음 */
+  }
+  const serverNow = s.phaseEndsAt - ctx.remainingMs;
+  const left = Math.max(0, Math.ceil((s.gameT0 - serverNow) / 1000));
+  const chips = orderedPlayers(s)
+    .sort((a, b) => b.value - a.value)
+    .map(
+      (p) =>
+        `<div class="chip ${p.id === ctx.me ? "mine" : ""}"><span class="dot" style="background:${colorHex(p)}"></span>${esc(p.nickname)}${
+          p.flag === "right" ? ' <span class="ok">⭕</span>' : p.flag === "wrong" ? ' <span class="bad">❌</span>' : ""
+        }<b>${p.value}</b></div>`,
+    )
+    .join("");
+  if (!d) return `<div class="game-hud memory"></div>`;
+  if (d.stage === "show" && d.seed !== undefined) {
+    if (artCache.seed !== d.seed) artCache = { seed: d.seed, svg: memoryArt(d.seed) };
+    return `<div class="game-hud memory"><div class="memory-show">
+      <div class="memory-title">잘 외워 두세요! <b>${left}</b></div>
+      ${artCache.svg}
+      <div class="memory-sub">색깔, 개수, 숫자, 시계까지 전부 문제로 나와요</div>
+    </div></div>`;
+  }
+  const me = s.players[ctx.me];
+  let result = "";
+  if (d.stage === "answer") {
+    const mine = me?.flag === "right" ? '<span class="good-t">정답!</span>' : me?.flag === "wrong" ? '<span class="bad-t">땡!</span>' : "";
+    result = `<div class="memory-answer ${d.answer ? "o" : "x"}">정답은 ${d.answer ? "⭕ O" : "❌ X"} ${mine}</div>`;
+  }
+  const qText = d.text ? `<div class="memory-q"><span class="qn">Q${d.q + 1}/${d.total}</span>${esc(d.text)}</div>` : "";
+  return `<div class="game-hud memory">
+    <div class="hud-top">
+      <div class="timer">${d.stage === "ask" ? left : ""}</div>
+      <div class="chips">${chips}</div>
+    </div>
+    ${qText}
+    ${result || (d.stage === "ask" ? '<div class="memory-hint"><span class="o">⭕ 맞다 = 왼쪽</span><span class="x">❌ 아니다 = 오른쪽</span></div>' : "")}
   </div>`;
 }
 

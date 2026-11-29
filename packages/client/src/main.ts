@@ -210,6 +210,8 @@ function playSounds(s: StateView, me: string, remainingMs: number) {
       else if (p.flag === "fell") sfx.boom();
       else if (p.flag === "finish") sfx.finish();
       else if (p.flag === "early") sfx.out();
+      else if (p.flag === "right") sfx.finish();
+      else if (p.flag === "wrong") sfx.out();
     }
   }
   const items = Object.keys(s.items ?? {}).length;
@@ -364,6 +366,17 @@ function render() {
   }
   scene.setCrumble(inGame && s.gameId === "crumble", s.gameData);
   scene.setSumo(inGame && s.gameId === "sumo");
+  {
+    let reveal: boolean | null = null;
+    if (s.gameId === "memory" && s.gameData.includes('"stage":"answer"')) {
+      try {
+        reveal = !!JSON.parse(s.gameData).answer;
+      } catch {
+        /* 무시 */
+      }
+    }
+    scene.setMemory(inGame && s.gameId === "memory", reveal);
+  }
   controls.setCooldown("a", (s.gameId === "sumo" || s.gameId === "crown") && (s.players[ctx.me]?.react ?? 0) > 0);
   playSounds(s, ctx.me, ctx.remainingMs);
   if (s.cueSeq !== lastCueSeq) {
@@ -392,7 +405,7 @@ function render() {
   }
   controls.setButtonLabel(info?.actionLabel ?? "점프");
   controls.setMode(
-    (s.phase === "playing" || s.phase === "practice") && info && !(s.gameId === "fake" && s.cue !== "move") ? info.controls : "none",
+    (s.phase === "playing" || s.phase === "practice") && info && !(s.gameId === "fake" && s.cue !== "move") && !(s.gameId === "memory" && !s.gameData.includes('"stage":"ask"')) ? info.controls : "none",
   );
 
   paintReadyBtn(s, ctx.me);

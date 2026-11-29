@@ -387,3 +387,36 @@ body:has(#chat:not([hidden]).open) #app { padding-bottom: 290px; }
 #game-menu button { font-size: 12px; padding: 6px 10px; border-radius: 99px; background: rgba(20, 22, 45, 0.6); color: #fff; }
 #game-menu button[hidden] { display: none; }
 #gm-abort { background: rgba(200, 40, 40, 0.7) !important; }
+
+/* ---- 기억력 O/X */
+.memory-show {
+  position: fixed; inset: 0; z-index: 50; background: rgba(16, 18, 40, 0.92);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 10px;
+}
+.memory-show .memory-art { width: min(98vw, calc((100vh - 110px) * 4 / 3)); height: auto; border-radius: 12px; border: 3px solid #fff; box-shadow: 0 6px 30px rgba(0,0,0,0.5); }
+.memory-title { font-size: 22px; font-weight: 900; }
+.memory-title b { display: inline-block; min-width: 34px; margin-left: 6px; padding: 0 8px; border-radius: 99px; background: #ff5a5f; }
+.memory-sub { font-size: 13px; opacity: 0.8; }
+.memory-q {
+  position: fixed; left: 50%; top: max(64px, calc(env(safe-area-inset-top) + 56px)); transform: translateX(-50%);
+  width: min(94vw, 620px); background: #fff; color: #1b1f3b; border-radius: 16px; padding: 12px 16px;
+  font-size: clamp(18px, 5vw, 26px); font-weight: 900; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+}
+.memory-q .qn { display: block; font-size: 13px; color: #7a7fa8; margin-bottom: 2px; }
+.memory-hint, .memory-answer {
+  position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; gap: 10px; font-weight: 900; white-space: nowrap;
+}
+.memory-hint span { padding: 6px 12px; border-radius: 99px; font-size: 15px; }
+.memory-hint .o { background: rgba(47, 123, 255, 0.85); }
+.memory-hint .x { background: rgba(255, 59, 78, 0.85); }
+.memory-answer { top: 42%; bottom: auto; font-size: 30px; padding: 10px 22px; border-radius: 18px; text-shadow: 0 2px 6px rgba(0,0,0,0.4); }
+.memory-answer.o { background: rgba(47, 123, 255, 0.9); }
+.memory-answer.x { background: rgba(255, 59, 78, 0.9); }
+.memory-answer .good-t { color: #b6ffcf; }
+.memory-answer .bad-t { color: #ffe066; }
+.chip .ok { font-size: 11px; }
+@media (max-aspect-ratio: 1/1) {
+  /* 세로 폰: 점수 칩 두 줄 + 오른쪽 위 메뉴 아래로 */
+  .memory-q { top: max(118px, calc(env(safe-area-inset-top) + 108px)); }
+}
